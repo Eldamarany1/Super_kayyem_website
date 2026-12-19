@@ -1,27 +1,30 @@
 /* ============================================================
    StoryCard.css — Reusable Card Component Styles
+   Enhanced with Modern Web Platform Standards (Container Queries & Spring Physics)
    ============================================================ */
 
 .story-card {
+  container-type: inline-size;
   background: var(--card-bg, #ffffff);
   border-radius: var(--border-radius-lg, 20px);
   overflow: hidden;
   box-shadow: var(--shadow);
   cursor: pointer;
-  transform: translateY(0);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.3s ease;
+  translate: 0 0;
+  transition: translate 0.4s var(--ease-spring), box-shadow 0.35s ease, border-color 0.25s ease;
   border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   position: relative;
   text-align: right;
   direction: rtl;
+  will-change: translate, box-shadow;
 }
 
 .story-card:hover,
 .story-card:focus-visible {
-  transform: translateY(-8px);
-  box-shadow: var(--shadow-lg);
+  translate: 0 -8px;
+  box-shadow: var(--shadow-lg), 0 12px 24px -10px color-mix(in oklch, var(--primary-blue) 25%, transparent);
   border-color: var(--primary-blue);
   outline: none;
 }
@@ -38,13 +41,13 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scale(1);
-  transition: transform 0.4s ease;
+  scale: 1;
+  transition: scale 0.5s var(--ease-spring);
 }
 
 .story-card:hover .story-card__cover-img,
 .story-card:focus-visible .story-card__cover-img {
-  transform: scale(1.06);
+  scale: 1.07;
 }
 
 .story-card__cover-placeholder {
@@ -58,7 +61,7 @@
   color: #ffffff;
 }
 
-/* Price Badge */
+/* Price / Access Status Badge */
 .story-card__price-badge {
   position: absolute;
   top: 12px;
@@ -68,10 +71,44 @@
   color: #fef08a;
   padding: 4px 12px;
   border-radius: var(--border-radius-full, 9999px);
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: 0.82rem;
+  font-weight: 800;
   direction: rtl;
   border: 1px solid rgba(254, 240, 138, 0.3);
+  box-shadow: var(--shadow-sm);
+}
+
+.story-card__price-badge--free {
+  background: rgba(16, 185, 129, 0.94);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.story-card__price-badge--premium {
+  background: linear-gradient(135deg, #f59e0b 0%, #eab308 100%);
+  color: #0f172a;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.story-card__price-badge--owned {
+  background: rgba(13, 148, 136, 0.94);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.story-card__lock-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(4px);
+  color: #f8fafc;
+  padding: 3px 10px;
+  border-radius: var(--border-radius-full, 9999px);
+  font-size: 0.74rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  z-index: 2;
 }
 
 /* Category Badge on Cover */
@@ -164,6 +201,7 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  text-wrap: pretty;
 }
 
 /* Meta Chips */
@@ -188,4 +226,20 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Container Queries: Intrinsic adaptive adjustments */
+@container (max-width: 260px) {
+  .story-card__cover {
+    height: 160px;
+  }
+  .story-card__title {
+    font-size: 1rem;
+  }
+  .story-card__description {
+    display: none;
+  }
+  .story-card__info {
+    padding: 12px 14px;
+  }
 }

@@ -19,18 +19,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: rgba(37, 99, 235, 0.04);
-  border-color: rgba(37, 99, 235, 0.2);
+  background: color-mix(in oklch, var(--primary-blue) 6%, transparent);
+  border-color: color-mix(in oklch, var(--primary-blue) 25%, transparent);
 }
 
 .star-rating-box--not-owned {
-  background: rgba(16, 185, 129, 0.04);
-  border-color: rgba(16, 185, 129, 0.2);
+  background: color-mix(in oklch, #10b981 6%, transparent);
+  border-color: color-mix(in oklch, #10b981 25%, transparent);
 }
 
 .star-rating-box--owned {
-  background: rgba(245, 158, 11, 0.04);
-  border-color: rgba(245, 158, 11, 0.25);
+  background: color-mix(in oklch, var(--primary-yellow) 8%, transparent);
+  border-color: color-mix(in oklch, var(--primary-yellow) 30%, transparent);
 }
 
 .star-rating-stars {
@@ -47,16 +47,21 @@
   cursor: pointer;
   padding: 0 2px;
   line-height: 1;
-  transition: transform 0.15s ease, color 0.15s ease;
+  scale: 1;
+  transition: scale 0.35s var(--ease-spring), color 0.2s ease, text-shadow 0.2s ease;
 }
 
 .star-btn:hover {
-  transform: scale(1.25);
+  scale: 1.35;
+}
+
+.star-btn:active {
+  scale: 1.15;
 }
 
 .star-btn--active {
-  color: #f59e0b;
-  text-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+  color: var(--primary-yellow);
+  text-shadow: 0 0 10px color-mix(in oklch, var(--primary-yellow) 60%, transparent);
 }
 
 .star-rating-feedback {

@@ -2,7 +2,13 @@
 
 @{
     ViewData["Title"] = $"تعديل القصة: {Model.Title}";
-    string initialMode = !string.IsNullOrWhiteSpace(Model.PdfUrl) ? "pdf" : (Model.Pages != null && Model.Pages.Any() ? "editor" : "");
+    var hasPdf = !string.IsNullOrWhiteSpace(Model.PdfUrl);
+    var orderedPages = (Model.Pages ?? new List<SuperKayyem.Models.StoryPageItem>()).OrderBy(p => p.PageNum).ToList();
+    var hasPages = orderedPages.Any();
+    string? requestedMode = ViewBag.ContentMode as string;
+    string initialMode = !string.IsNullOrWhiteSpace(requestedMode)
+        ? requestedMode.Trim().ToLowerInvariant()
+        : (hasPdf ? "pdf" : (hasPages ? "editor" : ""));
 }
 
 <div class="container-fluid py-2" dir="rtl">
@@ -27,6 +33,7 @@
         @Html.AntiForgeryToken()
         <input type="hidden" asp-for="Id" />
         <input type="hidden" asp-for="CoverImage" />
+        <input type="hidden" asp-for="PdfUrl" />
         <input type="hidden" asp-for="CreatedAt" />
         <input type="hidden" asp-for="Rating" />
 
@@ -76,8 +83,17 @@
 
                 <div class="col-12 col-md-4">
                     <label asp-for="Price" class="form-label text-secondary small">السعر (EGP)</label>
-                    <input asp-for="Price" type="number" step="0.01" class="form-control bg-dark text-light border-secondary border-opacity-50" required />
+                    <input asp-for="Price" type="number" step="0.01" min="0" class="form-control bg-dark text-light border-secondary border-opacity-50" required />
                     <span asp-validation-for="Price" class="text-danger small"></span>
+                    <div class="form-check form-switch mt-2">
+                        <input asp-for="IsFree" class="form-check-input" type="checkbox" role="switch" />
+                        <label asp-for="IsFree" class="form-check-label text-light small fw-semibold">
+                            إتاحة القصة مجاناً (خطة مجانية)
+                        </label>
+                    </div>
+                    <small id="freePriceNote" class="text-success d-none mt-1" style="font-size: 0.75rem;">
+                        السعر يصبح 0 تلقائياً للقصص المجانية
+                    </small>
                 </div>
 
                 <div class="col-12 col-md-4">
@@ -106,45 +122,73 @@
             </div>
         </div>
 
-        <!-- 2. Mandatory Content Input Method Selector -->
+        <!-- 2. Content Section (Auto-loaded from database on Edit; optional mode switch) -->
         <div class="card bg-dark border-secondary border-opacity-25 rounded-3 p-4 mb-4 shadow-sm">
-            <h5 class="fw-bold text-light border-bottom border-secondary border-opacity-25 pb-3 mb-3">
-                طريقة إدخال محتوى القصة
-            </h5>
-
-            <div class="mb-3">
-                <label for="storyContentMode" class="form-label text-warning fw-semibold">
-                    طريقة إدخال محتوى القصة (إجباري)
-                </label>
-                <select id="storyContentMode" name="ContentMode" class="form-select bg-dark text-light border-secondary border-opacity-50" required>
-                    <option value="">-- اختر طريقة إدخال القصة (إجباري) --</option>
-                    <option value="pdf" selected="@(initialMode == "pdf")">رفع ملف القصة بصيغة PDF</option>
-                    <option value="editor" selected="@(initialMode == "editor")">كتابة صفحات القصة يدوياً عبر محرر الصفحات</option>
-                </select>
+            <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom border-secondary border-opacity-25 pb-3 mb-3 gap-2">
+                <h5 class="fw-bold text-light mb-0">
+                    محتوى القصة الحالي
+                </h5>
+                @if (hasPdf)
+                {
+                    <span class="badge bg-info text-dark">المحتوى الحالي: ملف PDF مرفوع</span>
+                }
+                else if (hasPages)
+                {
+                    <span class="badge bg-primary">المحتوى الحالي: @orderedPages.Count صفحة محفوظة</span>
+                }
+                else
+                {
+                    <span class="badge bg-secondary">لا يوجد محتوى مرفق بعد</span>
+                }
             </div>
 
-            <!-- PDF Upload Slot (Strict Visibility) -->
-            <div id="pdfSection" style="display: none;" class="mt-3 p-3 rounded-3 bg-secondary bg-opacity-10 border border-secondary border-opacity-25">
+            <div class="mb-3">
+                <label for="storyContentMode" class="form-label text-secondary fw-semibold">
+                    طريقة عرض / تعديل محتوى القصة
+                </label>
+                <select id="storyContentMode" name="ContentMode" class="form-select bg-dark text-light border-secondary border-opacity-50">
+                    <option value="" selected="@(initialMode == "")">-- الاحتفاظ بالمحتوى الحالي بدون تغيير --</option>
+                    <option value="pdf" selected="@(initialMode == "pdf")">ملف القصة بصيغة PDF</option>
+                    <option value="editor" selected="@(initialMode == "editor")">صفحات القصة عبر محرر الصفحات</option>
+                </select>
+                <div class="form-text text-secondary small mt-1">
+                    @if (hasPdf)
+                    {
+                        <span>تم تحميل ملف الـ PDF الحالي تلقائياً. يمكنك حفظ تعديلات البيانات مباشرة أو استبدال الملف أو التبديل إلى محرر الصفحات.</span>
+                    }
+                    else if (hasPages)
+                    {
+                        <span>تم تحميل صفحات القصة المحفوظة من قاعدة البيانات تلقائياً. يمكنك تعديل أي صفحة أو البيانات الأساسية مباشرة.</span>
+                    }
+                    else
+                    {
+                        <span>يمكنك تعديل وحفظ البيانات الأساسية مباشرة، أو اختيار طريقة لإضافة محتوى القصة.</span>
+                    }
+                </div>
+            </div>
+
+            <!-- PDF Upload Slot -->
+            <div id="pdfSection" style="display: @(initialMode == "pdf" ? "block" : "none");" class="mt-3 p-3 rounded-3 bg-secondary bg-opacity-10 border border-secondary border-opacity-25">
                 <label for="pdfFile" class="form-label text-info fw-semibold">ملف الـ PDF للقصة</label>
-                @if (!string.IsNullOrEmpty(Model.PdfUrl))
+                @if (hasPdf)
                 {
-                    <div class="mb-2 p-2 bg-dark rounded border border-secondary border-opacity-25 d-flex justify-content-between align-items-center">
-                        <span class="text-light small font-monospace" dir="ltr">@Model.PdfUrl</span>
-                        <a href="@Model.PdfUrl" target="_blank" class="btn btn-sm btn-outline-info">معاينة الـ PDF الحالي</a>
+                    <div class="mb-2 p-2 bg-dark rounded border border-secondary border-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span class="text-light small font-monospace text-break" dir="ltr">@Model.PdfUrl</span>
+                        <a href="@Model.PdfUrl" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info">معاينة الـ PDF الحالي</a>
                     </div>
                 }
-                <input type="file" name="pdfFile" id="pdfFile" accept=".pdf" class="form-control bg-dark text-light border-secondary border-opacity-50" />
+                <input type="file" name="pdfFile" id="pdfFile" accept=".pdf" class="form-control bg-dark text-light border-secondary border-opacity-50" disabled="@(initialMode != "pdf")" />
                 <div class="form-text text-secondary small mt-1">
-                    اختر ملف PDF جديد إذا كنت ترغب في استبدال الملف الحالي.
+                    اختر ملف PDF جديد فقط إذا كنت ترغب في استبدال الملف الحالي.
                 </div>
                 <div class="mt-3">
                     <label asp-for="PageCount" class="form-label text-secondary small">عدد الصفحات التقديري</label>
-                    <input asp-for="PageCount" type="number" min="1" class="form-control bg-dark text-light border-secondary border-opacity-50" style="max-width: 160px;" />
+                    <input asp-for="PageCount" type="number" min="1" class="form-control bg-dark text-light border-secondary border-opacity-50" style="max-width: 160px;" disabled="@(initialMode != "pdf")" />
                 </div>
             </div>
 
-            <!-- Story Page Builder (Strict Visibility) -->
-            <div id="editorSection" style="display: none;" class="mt-3">
+            <!-- Story Page Builder -->
+            <div id="editorSection" style="display: @(initialMode == "editor" ? "block" : "none");" class="mt-3">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 p-3 rounded-3 bg-secondary bg-opacity-10 border border-secondary border-opacity-25">
                     <div>
                         <h6 class="fw-bold text-light mb-1">محرر صفحات القصة التفاعلي</h6>
@@ -156,7 +200,72 @@
                 </div>
 
                 <div id="pagesContainer" class="d-flex flex-column gap-3">
-                    <!-- Dynamic Page Cards Appended Here -->
+                    @for (int i = 0; i < orderedPages.Count; i++)
+                    {
+                        var pageItem = orderedPages[i];
+                        var hasPageImage = !string.IsNullOrWhiteSpace(pageItem.IllustrationUrl);
+                        var maxChars = hasPageImage ? 160 : 280;
+                        var contentLength = pageItem.Content?.Length ?? 0;
+                        var disabledEditor = initialMode != "editor";
+
+                        <div class="page-card card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 p-3" data-index="@i">
+                            <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom border-secondary border-opacity-25">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-primary page-title-badge">الصفحة @(i + 1)</span>
+                                    <span class="text-secondary small capacity-label">السعة القصوى: @maxChars حرف</span>
+                                </div>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary move-up-btn" title="تحريك لأعلى">▲</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary move-down-btn" title="تحريك لأسفل">▼</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger delete-page-btn" title="حذف الصفحة">حذف</button>
+                                </div>
+                            </div>
+
+                            <input type="hidden" name="Pages[@i].PageNum" value="@(i + 1)" class="page-num-input" disabled="@disabledEditor" />
+                            <input type="hidden" name="Pages[@i].IllustrationUrl" value="@(pageItem.IllustrationUrl ?? "")" class="page-illustration-url" disabled="@disabledEditor" />
+
+                            <div class="row g-3">
+                                <div class="col-12 col-md-8">
+                                    <label class="form-label text-secondary small">عنوان فرعي للصفحة (اختياري)</label>
+                                    <input type="text" name="Pages[@i].Headline" maxlength="60" class="form-control bg-dark text-light border-secondary border-opacity-50"
+                                           placeholder="عنوان فرعي يظهر أعلى الصفحة (اختياري)" value="@(pageItem.Headline ?? "")" disabled="@disabledEditor" />
+                                </div>
+                                <div class="col-12 col-md-4 d-flex align-items-center pt-md-4">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="Pages[@i].HasSeparator" value="true" id="sep_@i" checked="@pageItem.HasSeparator" disabled="@disabledEditor" />
+                                        <label class="form-check-label text-secondary small" for="sep_@i">
+                                            إضافة خط فاصل أسفل العنوان الفرعي
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <label class="form-label text-secondary small">صورة توضيحية للصفحة (اختياري)</label>
+                                    @if (hasPageImage)
+                                    {
+                                        <div class="mb-2 d-flex align-items-center gap-2">
+                                            <img src="@pageItem.IllustrationUrl" alt="صورة الصفحة @(i + 1)" style="max-height: 100px; border-radius: 6px;" />
+                                            <span class="small text-secondary">صورة حالية</span>
+                                        </div>
+                                    }
+                                    <input type="file" name="pageImage_@i" data-page-index="@i" accept="image/png,image/jpeg,image/webp"
+                                           class="form-control bg-dark text-light border-secondary border-opacity-50 page-image-input" disabled="@disabledEditor" />
+                                    <div class="text-secondary small mt-1" style="font-size: 0.76rem; line-height: 1.4;">
+                                        المواصفات القياسية لصورة الصفحة: الأبعاد المثالية 800×1000 بكسل (نسبة أبعاد 4:5 عمودي / Portrait) أو 800×420 بكسل لنصف الصفحة العلوي، لتطابق حجم صفحة الـ Flipbook، بصيغة PNG أو JPG أو WebP وبحجم أقصى 2MB.
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label class="form-label text-secondary small mb-0">نص الصفحة (إجباري)</label>
+                                        <span class="char-counter small @(contentLength >= maxChars ? "text-warning" : "text-secondary")">@contentLength / @maxChars حرف</span>
+                                    </div>
+                                    <textarea name="Pages[@i].Content" class="form-control bg-dark text-light border-secondary border-opacity-50 page-content-textarea"
+                                              required rows="4" maxlength="@maxChars" disabled="@disabledEditor">@pageItem.Content</textarea>
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -179,6 +288,15 @@
 
     // Existing pages from server model
     const existingPages = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Pages ?? new List<SuperKayyem.Models.StoryPageItem>()));
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     function updateVisibility() {
         const val = modeSelect.value;
@@ -217,11 +335,12 @@
         card.className = 'page-card card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 p-3';
         card.dataset.index = index;
 
-        const headlineVal = existingData && existingData.Headline ? existingData.Headline : (existingData && existingData.headline ? existingData.headline : '');
+        const headlineVal = escapeHtml(existingData && (existingData.Headline ?? existingData.headline ?? ''));
         const hasSep = existingData && (existingData.HasSeparator === true || existingData.hasSeparator === true);
         const separatorChecked = hasSep ? 'checked' : '';
-        const contentVal = existingData && existingData.Content ? existingData.Content : (existingData && existingData.content ? existingData.content : '');
-        const imgUrlVal = existingData && existingData.IllustrationUrl ? existingData.IllustrationUrl : (existingData && existingData.illustrationUrl ? existingData.illustrationUrl : '');
+        const contentVal = escapeHtml(existingData && (existingData.Content ?? existingData.content ?? ''));
+        const imgUrlRaw = existingData && (existingData.IllustrationUrl ?? existingData.illustrationUrl ?? '');
+        const imgUrlVal = escapeHtml(imgUrlRaw);
 
         card.innerHTML = `
             <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom border-secondary border-opacity-25">
@@ -256,7 +375,7 @@
 
                 <div class="col-12">
                     <label class="form-label text-secondary small">صورة توضيحية للصفحة (اختياري)</label>
-                    ${imgUrlVal ? `<div class="mb-2"><img src="${imgUrlVal}" alt="صورة الصفحة" style="max-height: 100px; border-radius: 6px;" /><span class="small text-secondary ms-2">صورة حالية</span></div>` : ''}
+                    ${imgUrlVal ? `<div class="mb-2 d-flex align-items-center gap-2"><img src="${imgUrlVal}" alt="صورة الصفحة" style="max-height: 100px; border-radius: 6px;" /><span class="small text-secondary">صورة حالية</span></div>` : ''}
                     <input type="file" name="pageImage_${index}" data-page-index="${index}" accept="image/png,image/jpeg,image/webp"
                            class="form-control bg-dark text-light border-secondary border-opacity-50 page-image-input" />
                     <div class="text-secondary small mt-1" style="font-size: 0.76rem; line-height: 1.4;">
@@ -333,7 +452,7 @@
 
         card.querySelector('.move-down-btn').addEventListener('click', function () {
             if (card.nextElementSibling) {
-                pagesContainer.insertBefore(card, card.nextElementSibling, card);
+                pagesContainer.insertBefore(card.nextElementSibling, card);
                 reindexPages();
             }
         });
@@ -374,10 +493,47 @@
         });
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
+    const isFreeCheckbox = document.getElementById('IsFree');
+    const priceInput = document.getElementById('Price');
+    const freePriceNote = document.getElementById('freePriceNote');
+    let previousPaidPrice = (priceInput && parseFloat(priceInput.value) > 0) ? priceInput.value : '';
+
+    function syncFreeStoryState() {
+        if (!isFreeCheckbox || !priceInput) return;
+        if (isFreeCheckbox.checked) {
+            if (!priceInput.readOnly && parseFloat(priceInput.value) > 0) {
+                previousPaidPrice = priceInput.value;
+            }
+            priceInput.value = '0';
+            priceInput.readOnly = true;
+            priceInput.classList.add('opacity-75');
+            if (freePriceNote) freePriceNote.classList.remove('d-none');
+        } else {
+            priceInput.readOnly = false;
+            priceInput.classList.remove('opacity-75');
+            if (freePriceNote) freePriceNote.classList.add('d-none');
+            if ((priceInput.value === '0' || priceInput.value === '0.00' || priceInput.value === '') && previousPaidPrice) {
+                priceInput.value = previousPaidPrice;
+            }
+        }
+    }
+
+    if (isFreeCheckbox) {
+        isFreeCheckbox.addEventListener('change', syncFreeStoryState);
+    }
+
+    function initEditPage() {
+        pagesContainer.querySelectorAll('.page-card').forEach(card => bindPageCardEvents(card));
         if (existingPages && existingPages.length > 0 && pagesContainer.children.length === 0) {
             existingPages.forEach(p => addPageCard(p));
         }
         updateVisibility();
-    });
+        syncFreeStoryState();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initEditPage);
+    } else {
+        initEditPage();
+    }
 </script>

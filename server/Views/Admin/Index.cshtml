@@ -5,9 +5,9 @@
     bool isSuperAdmin = User.IsInRole("SuperAdmin");
 }
 
-<!-- CDN Libraries for Visual Analytics & PDF Export -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+@section Styles {
+    <link rel="stylesheet" href="~/css/views/admin-dashboard.css" asp-append-version="true" />
+}
 
 <div class="container-fluid py-2" dir="rtl">
 
@@ -95,18 +95,55 @@
             </a>
         </div>
 
-        <!-- KPI 4: Monthly Sales & Revenue -->
+        <!-- KPI 4: Monthly Sales & Total Revenue -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card bg-dark border-secondary border-opacity-25 rounded-3 p-3 shadow-sm h-100 hover-shadow transition">
                 <div class="d-flex justify-content-between align-items-start mb-2">
-                    <span class="text-secondary small fw-bold">مبيعات الشهر الحالي (@Model.Analytics.CurrentMonthName)</span>
+                    <span class="text-secondary small fw-bold">إيرادات الشهر الحالي (@Model.Analytics.CurrentMonthName)</span>
                     <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">المبيعات</span>
                 </div>
                 <div class="d-flex align-items-baseline gap-2 mb-1">
-                    <span class="display-6 fw-bold text-warning" id="kpiMonthSales">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalSalesCount</span>
-                    <span class="text-secondary small">قصة / <span id="kpiMonthRevenue" class="text-light fw-bold">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F0")</span> ج.م</span>
+                    <span class="display-6 fw-bold text-warning" id="kpiMonthRevenue">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F0")</span>
+                    <span class="text-secondary small">ج.م (<span id="kpiMonthSales" class="text-light fw-bold">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalSalesCount</span> قصة)</span>
                 </div>
-                <div class="text-secondary small">إجمالي الإيرادات المتحققة خلال الشهر</div>
+                <div class="text-secondary small">
+                    قصص: <span id="kpiMonthStoryRevenue" class="text-info fw-semibold">@Model.Analytics.MonthlySalesChart.CurrentMonthStorySalesRevenue.ToString("F0")</span> ج.م
+                    | اشتراكات: <span id="kpiMonthSubRevenue" class="text-success fw-semibold">@Model.CurrentMonthSubscriptionRevenue.ToString("F0")</span> ج.م
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2b. SuperKayyem Plus Subscription KPI Strip -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-6">
+            <a asp-controller="Account" asp-action="AccountList" class="text-decoration-none">
+                <div class="card bg-dark border-success border-opacity-25 rounded-3 p-3 shadow-sm h-100 hover-shadow transition">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <span class="text-secondary small fw-bold">المشتركون النشطون — سوبر قيم بلس</span>
+                        <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50">اشتراك شهري</span>
+                    </div>
+                    <div class="d-flex align-items-baseline gap-2 mb-1">
+                        <span class="display-6 fw-bold text-success" id="kpiActiveSubscribers">@Model.ActivePremiumSubscribersCount</span>
+                        <span class="text-secondary small">مشترك نشط</span>
+                    </div>
+                    <div class="text-secondary small">السعر الترويجي للإطلاق: 149 ج.م / شهرياً (بدلاً من 200 ج.م)</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-12 col-md-6">
+            <div class="card bg-dark border-warning border-opacity-25 rounded-3 p-3 shadow-sm h-100 hover-shadow transition">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="text-secondary small fw-bold">إيرادات اشتراكات الشهر الحالي (@Model.Analytics.CurrentMonthName)</span>
+                    <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">سوبر قيم بلس</span>
+                </div>
+                <div class="d-flex align-items-baseline gap-2 mb-1">
+                    <span class="display-6 fw-bold text-warning" id="kpiCurrentMonthSubRevenue">@Model.CurrentMonthSubscriptionRevenue.ToString("F0")</span>
+                    <span class="text-secondary small">ج.م</span>
+                </div>
+                <div class="text-secondary small">
+                    مدمجة ضمن إجمالي إيرادات الشهر البالغ <span id="kpiTotalRevenueInSubCard" class="text-light fw-semibold">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F0")</span> ج.م
+                </div>
             </div>
         </div>
     </div>
@@ -137,12 +174,15 @@
                             <h6 class="fw-bold text-light mb-0">منحنى مبيعات القصص خلال الشهر الحالي</h6>
                             <small class="text-secondary">تتبع أسبوعي لعدد النسخ المباعة والإيرادات المالية</small>
                         </div>
-                        <div class="d-flex gap-2">
+                        <div class="d-flex flex-wrap gap-2">
                             <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">
                                 المباع: <strong id="chartBadgeSales">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalSalesCount</strong>
                             </span>
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">
+                                الاشتراكات: <strong id="chartBadgeSubRevenue">@Model.CurrentMonthSubscriptionRevenue.ToString("F0") ج.م</strong>
+                            </span>
                             <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">
-                                الإيراد: <strong id="chartBadgeRevenue">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F0") ج.م</strong>
+                                إجمالي الإيراد: <strong id="chartBadgeRevenue">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F0") ج.م</strong>
                             </span>
                         </div>
                     </div>
@@ -273,7 +313,16 @@
                                         <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">صفحات تفاعلية</span>
                                     }
                                 </td>
-                                <td class="text-light">@story.Price.ToString("F0") EGP</td>
+                                <td>
+                                    @if (story.IsFree)
+                                    {
+                                        <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-2 py-1 fw-semibold">مجانية</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-light">@story.Price.ToString("F0") ج.م</span>
+                                    }
+                                </td>
                                 <td class="text-center">
                                     <div class="d-inline-flex gap-1">
                                         <a asp-controller="Stories" asp-action="Details" asp-route-id="@story.Id" class="btn btn-sm btn-outline-light">تفاصيل</a>
@@ -461,9 +510,9 @@
             </div>
             <!-- KPI 2 -->
             <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #b45309; padding: 12px; border-radius: 6px;">
-                <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-bottom: 4px;">مبيعات الشهر الحالي (@Model.Analytics.CurrentMonthName)</div>
-                <div style="font-size: 20px; font-weight: 800; color: #b45309;">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalSalesCount قصة</div>
-                <div style="font-size: 10px; color: #475569; margin-top: 4px;">إجمالي الإيراد: @Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F2") ج.م</div>
+                <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-bottom: 4px;">إجمالي إيرادات الشهر (@Model.Analytics.CurrentMonthName)</div>
+                <div style="font-size: 20px; font-weight: 800; color: #b45309;">@Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F2") ج.م</div>
+                <div style="font-size: 10px; color: #475569; margin-top: 4px;">قصص: @Model.Analytics.MonthlySalesChart.CurrentMonthStorySalesRevenue.ToString("F0") ج.م (@Model.Analytics.MonthlySalesChart.CurrentMonthTotalSalesCount نسخة)</div>
             </div>
             <!-- KPI 3 -->
             <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #0284c7; padding: 12px; border-radius: 6px;">
@@ -476,6 +525,19 @@
                 <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-bottom: 4px;">إحصائيات الجمهور المجمعة</div>
                 <div style="font-size: 20px; font-weight: 800; color: #059669;">@Model.TotalAccounts أسرة</div>
                 <div style="font-size: 10px; color: #475569; margin-top: 4px;">@Model.TotalChildren طفلاً (متوسط @Model.Analytics.AverageChildrenPerAccount طفل/أسرة)</div>
+            </div>
+        </div>
+        <!-- SuperKayyem Plus Subscription KPIs -->
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 12px;">
+            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-right: 4px solid #059669; padding: 12px; border-radius: 6px;">
+                <div style="font-size: 11px; color: #166534; font-weight: 700; margin-bottom: 4px;">المشتركون النشطون — سوبر قيم بلس</div>
+                <div style="font-size: 20px; font-weight: 800; color: #047857;">@Model.ActivePremiumSubscribersCount مشترك نشط</div>
+                <div style="font-size: 10px; color: #166534; margin-top: 4px;">السعر الترويجي للإطلاق: 149 ج.م / شهرياً (بدلاً من 200 ج.م)</div>
+            </div>
+            <div style="background: #fffbeb; border: 1px solid #fde68a; border-right: 4px solid #b45309; padding: 12px; border-radius: 6px;">
+                <div style="font-size: 11px; color: #92400e; font-weight: 700; margin-bottom: 4px;">إيرادات اشتراكات سوبر قيم بلس (@Model.Analytics.CurrentMonthName)</div>
+                <div style="font-size: 20px; font-weight: 800; color: #b45309;">@Model.CurrentMonthSubscriptionRevenue.ToString("F2") ج.م</div>
+                <div style="font-size: 10px; color: #92400e; margin-top: 4px;">إجمالي إيراد الشهر (قصص + اشتراكات): @Model.Analytics.MonthlySalesChart.CurrentMonthTotalRevenue.ToString("F2") ج.م</div>
             </div>
         </div>
     </div>
@@ -605,7 +667,16 @@
                         <td style="padding: 6px 8px; border: 1px solid #e2e8f0;">
                             @(!string.IsNullOrWhiteSpace(story.PdfUrl) ? "ملف PDF" : "محرر تفاعلي")
                         </td>
-                        <td style="padding: 6px 8px; border: 1px solid #e2e8f0; font-weight: 700;">@story.Price.ToString("F0") ج.م</td>
+                        <td style="padding: 6px 8px; border: 1px solid #e2e8f0; font-weight: 700;">
+                            @if (story.IsFree)
+                            {
+                                <span style="color: #047857; font-weight: 700;">مجانية</span>
+                            }
+                            else
+                            {
+                                @($"{story.Price:F0} ج.م")
+                            }
+                        </td>
                         <td style="padding: 6px 8px; border: 1px solid #e2e8f0; color: #b45309; font-weight: 700;">@salesCount نسخة</td>
                     </tr>
                 }
@@ -650,570 +721,14 @@
 </div>
 
 <!-- ============================================================ -->
-<!-- 7. Dashboard Styles and High-Contrast Analytics Theme -->
+<!-- 7. Safe JSON Data Island & External Scripts                   -->
 <!-- ============================================================ -->
-<style>
-    .pulse-dot {
-        width: 8px;
-        height: 8px;
-        background-color: #10b981;
-        border-radius: 50%;
-        display: inline-block;
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
-        animation: pulseAnimation 2s infinite;
-    }
-
-    @@keyframes pulseAnimation {
-        0% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
-        }
-        70% {
-            transform: scale(1);
-            box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
-        }
-        100% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-        }
-    }
-
-    .title-accent-bar {
-        display: inline-block;
-        width: 4px;
-        height: 20px;
-        background: #f59e0b;
-        border-radius: 2px;
-    }
-
-    .chart-card {
-        transition: transform 0.2s ease, border-color 0.2s ease;
-    }
-
-    .chart-card:hover {
-        border-color: rgba(245, 158, 11, 0.4) !important;
-    }
-
-    .pdf-avoid-break {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-    }
-</style>
-
-<!-- ============================================================ -->
-<!-- 8. Interactive Chart.js & Live Periodic Refresh Script -->
-<!-- ============================================================ -->
-<script>
-    // Safe normalization helper to seamlessly handle both camelCase and PascalCase
-    function normalizeAnalytics(raw) {
-        if (!raw) raw = {};
-        const sales = raw.monthlySalesChart || raw.MonthlySalesChart || {};
-        const cat = raw.categoryPieChart || raw.CategoryPieChart || {};
-        const age = raw.ageGroupComparisonChart || raw.AgeGroupComparisonChart || {};
-        const interests = raw.childrenInterestsChart || raw.ChildrenInterestsChart || {};
-
-        return {
-            totalStories: raw.totalStories ?? raw.TotalStories ?? 0,
-            totalArticles: raw.totalArticles ?? raw.TotalArticles ?? 0,
-            totalParentAccounts: raw.totalParentAccounts ?? raw.TotalParentAccounts ?? 0,
-            totalRegisteredChildren: raw.totalRegisteredChildren ?? raw.TotalRegisteredChildren ?? 0,
-            lastUpdatedFormatted: raw.lastUpdatedFormatted || raw.LastUpdatedFormatted || '',
-            mostPopularChildInterest: raw.mostPopularChildInterest || raw.MostPopularChildInterest || '',
-            mostPopulatedAgeGroup: raw.mostPopulatedAgeGroup || raw.MostPopulatedAgeGroup || '',
-            monthlySalesChart: {
-                labels: sales.labels || sales.Labels || [],
-                storiesSoldCounts: sales.storiesSoldCounts || sales.StoriesSoldCounts || [],
-                revenueAmounts: sales.revenueAmounts || sales.RevenueAmounts || [],
-                currentMonthTotalSalesCount: sales.currentMonthTotalSalesCount ?? sales.CurrentMonthTotalSalesCount ?? 0,
-                currentMonthTotalRevenue: sales.currentMonthTotalRevenue ?? sales.CurrentMonthTotalRevenue ?? 0
-            },
-            categoryPieChart: {
-                labels: cat.labels || cat.Labels || [],
-                counts: cat.counts || cat.Counts || []
-            },
-            ageGroupComparisonChart: {
-                labels: age.labels || age.Labels || ['4 - 6 سنوات', '6 - 8 سنوات', '8 - 10 سنوات'],
-                storyCounts: age.storyCounts || age.StoryCounts || [],
-                childCounts: age.childCounts || age.ChildCounts || []
-            },
-            childrenInterestsChart: {
-                labels: interests.labels || interests.Labels || [],
-                childInterestCounts: interests.childInterestCounts || interests.ChildInterestCounts || [],
-                availableStoriesCounts: interests.availableStoriesCounts || interests.AvailableStoriesCounts || []
-            }
-        };
-    }
-
-    // Initial server-rendered datasets safely serialized in camelCase and normalized
-    const rawServerAnalytics = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Analytics, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
-    let analyticsData = normalizeAnalytics(rawServerAnalytics);
-
-    // Global reference to active Chart.js instances
-    window.superKayyemCharts = {
-        salesChart: null,
-        categoryChart: null,
-        ageChart: null,
-        interestsChart: null
-    };
-
-    const CHART_FONT = {
-        family: "'Tajawal', 'Cairo', sans-serif",
-        size: 12
-    };
-
-    function initCharts(rawData) {
-        if (typeof Chart === 'undefined') {
-            console.warn('Chart.js library is not loaded yet');
-            return;
-        }
-
-        const data = normalizeAnalytics(rawData);
-        analyticsData = data;
-
-        // 1. Chart 1: Monthly Story Sales Line Chart
-        try {
-            const ctxSales = document.getElementById('monthlySalesChart');
-            if (ctxSales) {
-                if (window.superKayyemCharts.salesChart) window.superKayyemCharts.salesChart.destroy();
-                window.superKayyemCharts.salesChart = new Chart(ctxSales, {
-                    type: 'line',
-                    data: {
-                        labels: data.monthlySalesChart.labels,
-                        datasets: [
-                            {
-                                label: 'عدد القصص المباعة',
-                                data: data.monthlySalesChart.storiesSoldCounts,
-                                borderColor: '#f59e0b',
-                                backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                                fill: true,
-                                tension: 0.35,
-                                borderWidth: 3,
-                                pointBackgroundColor: '#f59e0b',
-                                pointBorderColor: '#ffffff',
-                                pointHoverRadius: 7,
-                                pointRadius: 5,
-                                yAxisID: 'y'
-                            },
-                            {
-                                label: 'الإيرادات (ج.م)',
-                                data: data.monthlySalesChart.revenueAmounts,
-                                borderColor: '#0ea5e9',
-                                backgroundColor: 'rgba(14, 165, 233, 0.08)',
-                                borderDash: [5, 5],
-                                fill: false,
-                                tension: 0.35,
-                                borderWidth: 2,
-                                pointBackgroundColor: '#0ea5e9',
-                                pointBorderColor: '#ffffff',
-                                pointHoverRadius: 6,
-                                pointRadius: 4,
-                                yAxisID: 'y1'
-                            }
-                        ]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        interaction: {
-                            mode: 'index',
-                            intersect: false
-                        },
-                        plugins: {
-                            legend: {
-                                labels: {
-                                    color: '#e2e8f0',
-                                    font: CHART_FONT
-                                }
-                            },
-                            tooltip: {
-                                rtl: true,
-                                backgroundColor: '#0f172a',
-                                borderColor: '#334155',
-                                borderWidth: 1,
-                                titleFont: CHART_FONT,
-                                bodyFont: CHART_FONT
-                            }
-                        },
-                        scales: {
-                            x: {
-                                ticks: { color: '#94a3b8', font: CHART_FONT },
-                                grid: { color: 'rgba(148, 163, 184, 0.08)' }
-                            },
-                            y: {
-                                type: 'linear',
-                                display: true,
-                                position: 'right',
-                                title: { display: true, text: 'القصص المباعة', color: '#f59e0b', font: CHART_FONT },
-                                ticks: {
-                                    color: '#94a3b8',
-                                    font: CHART_FONT,
-                                    stepSize: 1
-                                },
-                                grid: { color: 'rgba(148, 163, 184, 0.08)' }
-                            },
-                            y1: {
-                                type: 'linear',
-                                display: true,
-                                position: 'left',
-                                title: { display: true, text: 'الإيراد (ج.م)', color: '#0ea5e9', font: CHART_FONT },
-                                ticks: {
-                                    color: '#94a3b8',
-                                    font: CHART_FONT,
-                                    callback: val => val + ' ج.م'
-                                },
-                                grid: { drawOnChartArea: false }
-                            }
-                        }
-                    }
-                });
-            }
-        } catch (err) {
-            console.error('Failed to init sales chart:', err);
-        }
-
-        // 2. Chart 2: Category Pie / Doughnut Chart
-        try {
-            const ctxCat = document.getElementById('categoryPieChart');
-            if (ctxCat) {
-                if (window.superKayyemCharts.categoryChart) window.superKayyemCharts.categoryChart.destroy();
-                window.superKayyemCharts.categoryChart = new Chart(ctxCat, {
-                    type: 'doughnut',
-                    data: {
-                        labels: data.categoryPieChart.labels,
-                        datasets: [{
-                            data: data.categoryPieChart.counts,
-                            backgroundColor: [
-                                '#f59e0b', '#0ea5e9', '#10b981', '#6366f1',
-                                '#f43f5e', '#8b5cf6', '#14b8a6', '#ec4899'
-                            ],
-                            borderColor: '#1e293b',
-                            borderWidth: 2,
-                            hoverOffset: 8
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: {
-                                position: 'right',
-                                rtl: true,
-                                labels: {
-                                    color: '#e2e8f0',
-                                    font: CHART_FONT,
-                                    boxWidth: 14,
-                                    padding: 12
-                                }
-                            },
-                            tooltip: {
-                                rtl: true,
-                                backgroundColor: '#0f172a',
-                                borderColor: '#334155',
-                                borderWidth: 1,
-                                titleFont: CHART_FONT,
-                                bodyFont: CHART_FONT,
-                                callbacks: {
-                                    label: ctx => ` ${ctx.label}: ${ctx.raw} قصة (${((ctx.raw / (data.totalStories || 1)) * 100).toFixed(0)}%)`
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        } catch (err) {
-            console.error('Failed to init category chart:', err);
-        }
-
-        // 3. Chart 3: Age Group Alignment Histogram / Grouped Bar
-        try {
-            const ctxAge = document.getElementById('ageGroupComparisonChart');
-            if (ctxAge) {
-                if (window.superKayyemCharts.ageChart) window.superKayyemCharts.ageChart.destroy();
-                window.superKayyemCharts.ageChart = new Chart(ctxAge, {
-                    type: 'bar',
-                    data: {
-                        labels: data.ageGroupComparisonChart.labels,
-                        datasets: [
-                            {
-                                label: 'القصص المتوفرة',
-                                data: data.ageGroupComparisonChart.storyCounts,
-                                backgroundColor: '#10b981',
-                                borderRadius: 6
-                            },
-                            {
-                                label: 'الأطفال المسجلون',
-                                data: data.ageGroupComparisonChart.childCounts,
-                                backgroundColor: '#6366f1',
-                                borderRadius: 6
-                            }
-                        ]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: {
-                                labels: { color: '#e2e8f0', font: CHART_FONT }
-                            },
-                            tooltip: {
-                                rtl: true,
-                                backgroundColor: '#0f172a',
-                                borderColor: '#334155',
-                                borderWidth: 1,
-                                titleFont: CHART_FONT,
-                                bodyFont: CHART_FONT
-                            }
-                        },
-                        scales: {
-                            x: {
-                                ticks: { color: '#94a3b8', font: CHART_FONT },
-                                grid: { display: false }
-                            },
-                            y: {
-                                ticks: { color: '#94a3b8', font: CHART_FONT, stepSize: 1 },
-                                grid: { color: 'rgba(148, 163, 184, 0.08)' }
-                            }
-                        }
-                    }
-                });
-            }
-        } catch (err) {
-            console.error('Failed to init age chart:', err);
-        }
-
-        // 4. Chart 4: Children Interests Horizontal Bar Chart
-        try {
-            const ctxInt = document.getElementById('childrenInterestsChart');
-            if (ctxInt) {
-                if (window.superKayyemCharts.interestsChart) window.superKayyemCharts.interestsChart.destroy();
-                window.superKayyemCharts.interestsChart = new Chart(ctxInt, {
-                    type: 'bar',
-                    data: {
-                        labels: data.childrenInterestsChart.labels,
-                        datasets: [
-                            {
-                                label: 'اهتمامات الأطفال',
-                                data: data.childrenInterestsChart.childInterestCounts,
-                                backgroundColor: '#f43f5e',
-                                borderRadius: 6
-                            },
-                            {
-                                label: 'القصص المتاحة',
-                                data: data.childrenInterestsChart.availableStoriesCounts,
-                                backgroundColor: '#0ea5e9',
-                                borderRadius: 6
-                            }
-                        ]
-                    },
-                    options: {
-                        indexAxis: 'y',
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: {
-                                labels: { color: '#e2e8f0', font: CHART_FONT }
-                            },
-                            tooltip: {
-                                rtl: true,
-                                backgroundColor: '#0f172a',
-                                borderColor: '#334155',
-                                borderWidth: 1,
-                                titleFont: CHART_FONT,
-                                bodyFont: CHART_FONT
-                            }
-                        },
-                        scales: {
-                            x: {
-                                ticks: { color: '#94a3b8', font: CHART_FONT, stepSize: 1 },
-                                grid: { color: 'rgba(148, 163, 184, 0.08)' }
-                            },
-                            y: {
-                                ticks: { color: '#94a3b8', font: CHART_FONT },
-                                grid: { display: false }
-                            }
-                        }
-                    }
-                });
-            }
-        } catch (err) {
-            console.error('Failed to init interests chart:', err);
-        }
-    }
-
-    // Function to smoothly update charts and badges from new JSON data
-    function updateDashboardData(rawNewData) {
-        const newData = normalizeAnalytics(rawNewData);
-        analyticsData = newData;
-
-        // Update Text Badges & KPIs
-        const elLastUpdated = document.getElementById('lastUpdatedBadge');
-        if (elLastUpdated) elLastUpdated.textContent = newData.lastUpdatedFormatted;
-
-        const elMonthSales = document.getElementById('kpiMonthSales');
-        if (elMonthSales) elMonthSales.textContent = newData.monthlySalesChart.currentMonthTotalSalesCount;
-
-        const elMonthRevenue = document.getElementById('kpiMonthRevenue');
-        if (elMonthRevenue) elMonthRevenue.textContent = Number(newData.monthlySalesChart.currentMonthTotalRevenue).toFixed(0);
-
-        const elBadgeSales = document.getElementById('chartBadgeSales');
-        if (elBadgeSales) elBadgeSales.textContent = newData.monthlySalesChart.currentMonthTotalSalesCount;
-
-        const elBadgeRevenue = document.getElementById('chartBadgeRevenue');
-        if (elBadgeRevenue) elBadgeRevenue.textContent = Number(newData.monthlySalesChart.currentMonthTotalRevenue).toFixed(0) + ' ج.م';
-
-        const elTopInterest = document.getElementById('kpiTopInterest');
-        if (elTopInterest) elTopInterest.textContent = newData.mostPopularChildInterest;
-
-        const elPopulatedAge = document.getElementById('kpiPopulatedAge');
-        if (elPopulatedAge) elPopulatedAge.textContent = newData.mostPopulatedAgeGroup;
-
-        // Update Chart 1 (Sales)
-        if (window.superKayyemCharts.salesChart) {
-            window.superKayyemCharts.salesChart.data.labels = newData.monthlySalesChart.labels;
-            window.superKayyemCharts.salesChart.data.datasets[0].data = newData.monthlySalesChart.storiesSoldCounts;
-            window.superKayyemCharts.salesChart.data.datasets[1].data = newData.monthlySalesChart.revenueAmounts;
-            window.superKayyemCharts.salesChart.update();
-        }
-
-        // Update Chart 2 (Categories)
-        if (window.superKayyemCharts.categoryChart) {
-            window.superKayyemCharts.categoryChart.data.labels = newData.categoryPieChart.labels;
-            window.superKayyemCharts.categoryChart.data.datasets[0].data = newData.categoryPieChart.counts;
-            window.superKayyemCharts.categoryChart.update();
-        }
-
-        // Update Chart 3 (Age)
-        if (window.superKayyemCharts.ageChart) {
-            window.superKayyemCharts.ageChart.data.labels = newData.ageGroupComparisonChart.labels;
-            window.superKayyemCharts.ageChart.data.datasets[0].data = newData.ageGroupComparisonChart.storyCounts;
-            window.superKayyemCharts.ageChart.data.datasets[1].data = newData.ageGroupComparisonChart.childCounts;
-            window.superKayyemCharts.ageChart.update();
-        }
-
-        // Update Chart 4 (Interests)
-        if (window.superKayyemCharts.interestsChart) {
-            window.superKayyemCharts.interestsChart.data.labels = newData.childrenInterestsChart.labels;
-            window.superKayyemCharts.interestsChart.data.datasets[0].data = newData.childrenInterestsChart.childInterestCounts;
-            window.superKayyemCharts.interestsChart.data.datasets[1].data = newData.childrenInterestsChart.availableStoriesCounts;
-            window.superKayyemCharts.interestsChart.update();
-        }
-    }
-
-    // Live Periodic Polling Function (every 30 seconds)
-    async function fetchLiveAnalytics() {
-        const btn = document.getElementById('btnRefreshAnalytics');
-        if (btn) btn.classList.add('opacity-50');
-
-        try {
-            const res = await fetch('/Admin/AnalyticsData');
-            if (res.ok) {
-                const json = await res.json();
-                updateDashboardData(json);
-            }
-        } catch (err) {
-            console.warn('Could not auto-refresh analytics data:', err);
-        } finally {
-            if (btn) btn.classList.remove('opacity-50');
-        }
-    }
-
-    // PDF Export Function
-    async function exportOfficialPdfReport() {
-        const btn = document.getElementById('btnExportPdf');
-        if (!btn) return;
-        const originalText = btn.innerHTML;
-
-        if (typeof html2pdf === 'undefined') {
-            console.error('html2pdf is not defined');
-            alert('تعذر تحميل مكتبة استخراج ملفات PDF. يرجى التأكد من اتصال الإنترنت أو تحديث الصفحة.');
-            return;
-        }
-
-        btn.innerHTML = '<span>جارٍ تجهيز التقرير...</span>';
-        btn.disabled = true;
-
-        const reportElement = document.getElementById('pdfReportContainer');
-        if (!reportElement) {
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-            return;
-        }
-
-        try {
-            // 1. Capture crisp base64 images from the 4 rendered Chart.js canvases
-            try {
-                if (window.superKayyemCharts.salesChart && typeof window.superKayyemCharts.salesChart.toBase64Image === 'function') {
-                    const img = document.getElementById('pdfImgSales');
-                    if (img) img.src = window.superKayyemCharts.salesChart.toBase64Image();
-                }
-                if (window.superKayyemCharts.categoryChart && typeof window.superKayyemCharts.categoryChart.toBase64Image === 'function') {
-                    const img = document.getElementById('pdfImgCat');
-                    if (img) img.src = window.superKayyemCharts.categoryChart.toBase64Image();
-                }
-                if (window.superKayyemCharts.ageChart && typeof window.superKayyemCharts.ageChart.toBase64Image === 'function') {
-                    const img = document.getElementById('pdfImgAge');
-                    if (img) img.src = window.superKayyemCharts.ageChart.toBase64Image();
-                }
-                if (window.superKayyemCharts.interestsChart && typeof window.superKayyemCharts.interestsChart.toBase64Image === 'function') {
-                    const img = document.getElementById('pdfImgInt');
-                    if (img) img.src = window.superKayyemCharts.interestsChart.toBase64Image();
-                }
-            } catch (e) {
-                console.warn('Could not export chart base64 image:', e);
-            }
-
-            // 2. Set current date & time
-            const now = new Date();
-            const dateStr = now.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-            const elDate = document.getElementById('pdfGenDate');
-            if (elDate) elDate.textContent = dateStr;
-
-            // 3. Render PDF via html2pdf
-            reportElement.style.display = 'block';
-
-            // Allow layout and images to paint
-            await new Promise(r => setTimeout(r, 200));
-
-            const opt = {
-                margin: [8, 8, 8, 8],
-                filename: `SuperKayyem_Status_Report_${now.toISOString().slice(0, 10).replace(/-/g, '_')}.pdf`,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { scale: 2, useCORS: true, logging: false },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-            };
-
-            await html2pdf().set(opt).from(reportElement).save();
-        } catch (err) {
-            console.error('PDF export error:', err);
-            alert('حدث خطأ أثناء استخراج التقرير بصيغة PDF. يرجى إعادة المحاولة.');
-        } finally {
-            reportElement.style.display = 'none';
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-        }
-    }
-
-    // DOM Ready: Initialize charts and attach event listeners
-    document.addEventListener('DOMContentLoaded', function () {
-        try {
-            initCharts(analyticsData);
-        } catch (e) {
-            console.error('Error during initCharts:', e);
-        }
-
-        // Attach Manual Refresh
-        const refreshBtn = document.getElementById('btnRefreshAnalytics');
-        if (refreshBtn) {
-            refreshBtn.addEventListener('click', fetchLiveAnalytics);
-        }
-
-        // Attach Export PDF
-        const exportBtn = document.getElementById('btnExportPdf');
-        if (exportBtn) {
-            exportBtn.addEventListener('click', exportOfficialPdfReport);
-        }
-
-        // Periodic Polling: every 30 seconds
-        setInterval(fetchLiveAnalytics, 30000);
-    });
+<script type="application/json" id="server-analytics-data">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Analytics, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }))
 </script>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script type="module" src="~/js/views/admin-dashboard.js" asp-append-version="true"></script>
+}

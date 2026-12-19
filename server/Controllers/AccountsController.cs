@@ -135,7 +135,7 @@ public class AccountsController : ControllerBase
         {
             success = true,
             message = "تم إنشاء الحساب بنجاح",
-            account = newAccount
+            account = MapAccountDto(newAccount)
         });
     }
 
@@ -179,7 +179,7 @@ public class AccountsController : ControllerBase
 
         _logger.LogInformation("Customer logged in: {Email} (ID: {Id})", account.Email, account.Id);
 
-        return Ok(account);
+        return Ok(MapAccountDto(account));
     }
 
     /// <summary>
@@ -194,7 +194,7 @@ public class AccountsController : ControllerBase
             return NotFound(new { error = "الحساب غير موجود" });
         }
 
-        return Ok(account);
+        return Ok(MapAccountDto(account));
     }
 
     /// <summary>
@@ -277,7 +277,7 @@ public class AccountsController : ControllerBase
         await _context.SaveChangesAsync(ct);
         _logger.LogInformation("Profile updated via API for ID {Id}", id);
 
-        return Ok(existing);
+        return Ok(MapAccountDto(existing));
     }
 
     /// <summary>
@@ -309,10 +309,230 @@ public class AccountsController : ControllerBase
             message = "تمت إضافة القصة إلى مكتبتك بنجاح"
         });
     }
+
+    /// <summary>
+    /// Activates the monthly SuperKayyem Plus subscription (Direct Demo Activation Mode).
+    /// </summary>
+    [HttpPost("{id:int}/subscribe")]
+    public async Task<IActionResult> Subscribe(int id, CancellationToken ct = default)
+    {
+        SubscribeDto? dto = null;
+        if (Request.HasJsonContentType())
+        {
+            try
+            {
+                using var reader = new StreamReader(Request.Body);
+                var body = await reader.ReadToEndAsync(ct);
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    dto = JsonSerializer.Deserialize<SubscribeDto>(
+                        body,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                }
+            }
+            catch (JsonException)
+            {
+                return BadRequest(new { error = "بيانات الطلب غير صالحة" });
+            }
+        }
+
+        var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (account == null)
+        {
+            return NotFound(new { error = "الحساب غير موجود" });
+        }
+
+        // [PAYMOB_INTEGRATION_HOOK]
+        // Currently operating in Direct Demo Activation Mode.
+        // Next Phase: Call Paymob Auth -> Order -> PaymentKey API here,
+        // return iframe/wallet redirect URL, and move the activation below into POST /api/payments/paymob-webhook.
+
+        account.SubscriptionTier = "Premium";
+        account.SubscriptionStartedAt = DateTime.UtcNow;
+        account.SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30);
+        account.SubscriptionPricePaid = 149m;
+        account.IsUpdated = true;
+        account.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync(ct);
+        SyncSampleAccount(account);
+
+        _logger.LogInformation(
+            "SuperKayyem Plus activated for account {Id} (paymentMethod: {PaymentMethod}, promoCode: {PromoCode})",
+            id,
+            dto?.PaymentMethod,
+            dto?.PromoCode);
+
+        return Ok(new
+        {
+            message = "تم تفعيل اشتراك سوبر قيم بلس بنجاح",
+            account = MapAccountDto(account)
+        });
+    }
+
+    /// <summary>
+    /// Cancels the monthly SuperKayyem Plus subscription while permanently preserving PurchasedStories.
+    /// </summary>
+    [HttpPost("{id:int}/cancel-subscription")]
+    public async Task<IActionResult> CancelSubscription(int id, CancellationToken ct = default)
+    {
+        var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (account == null)
+        {
+            return NotFound(new { error = "الحساب غير موجود" });
+        }
+
+        account.SubscriptionTier = "Free";
+        account.SubscriptionExpiresAt = null;
+        account.IsUpdated = true;
+        account.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync(ct);
+        SyncSampleAccount(account);
+
+        _logger.LogInformation("SuperKayyem Plus cancelled for account {Id}", id);
+
+        return Ok(new
+        {
+            message = "تم إلغاء الاشتراك بنجاح، وستظل قصصك المشتراة متاحة لك دائماً",
+            account = MapAccountDto(account)
+        });
+    }
+
+    /// <summary>
+    /// Purchases a single story permanently for a non-subscribed customer.
+    /// </summary>
+    [HttpPost("{id:int}/purchase-story/{storyId:int}")]
+    public async Task<IActionResult> PurchaseStory(int id, int storyId, CancellationToken ct = default)
+    {
+        var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (account == null)
+        {
+            return NotFound(new { error = "الحساب غير موجود" });
+        }
+
+        if (account.IsPremiumActive)
+        {
+            return BadRequest(new { error = "أنت مشترك بالفعل في الباقة الشهرية وجميع القصص متاحة لك مجاناً" });
+        }
+
+        var story = await _context.Stories.FirstOrDefaultAsync(s => s.Id == storyId, ct);
+        if (story == null)
+        {
+            return NotFound(new { error = "القصة غير موجودة" });
+        }
+
+        if (story.IsFree)
+        {
+            return BadRequest(new { error = "هذه القصة مجانية بالفعل ولا تحتاج إلى شراء" });
+        }
+
+        account.PurchasedStories ??= [];
+        account.OwnedStoryIds ??= [];
+
+        bool changed = false;
+        if (!account.PurchasedStories.Any(p => p.StoryId == storyId))
+        {
+            account.PurchasedStories.Add(new StoryPurchaseRecord
+            {
+                StoryId = story.Id,
+                StoryTitle = story.Title,
+                PricePaid = story.Price,
+                PurchasedAt = DateTime.UtcNow
+            });
+            changed = true;
+        }
+
+        if (!account.OwnedStoryIds.Contains(storyId))
+        {
+            account.OwnedStoryIds.Add(storyId);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            account.IsUpdated = true;
+            account.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(ct);
+            SyncSampleAccount(account);
+            _logger.LogInformation("Story {StoryId} purchased individually by account {Id} for {Price}", storyId, id, story.Price);
+        }
+
+        return Ok(new
+        {
+            message = "تم شراء القصة بنجاح وإضافتها إلى مكتبتك الدائمة",
+            account = MapAccountDto(account)
+        });
+    }
+
+    private static object MapAccountDto(Account account)
+    {
+        var purchasedStories = account.PurchasedStories ?? [];
+        var purchasedStoryIds = purchasedStories.Select(p => p.StoryId).Distinct().ToList();
+
+        return new
+        {
+            id = account.Id,
+            firstName = account.FirstName,
+            lastName = account.LastName,
+            email = account.Email,
+            dateOfBirth = account.DateOfBirth,
+            gender = account.Gender,
+            profilePictureUrl = account.ProfilePictureUrl,
+            avatarUrl = account.AvatarUrl,
+            ownedStoryIds = account.OwnedStoryIds ?? [],
+            purchasedStories = purchasedStories.Select(p => new
+            {
+                storyId = p.StoryId,
+                storyTitle = p.StoryTitle,
+                pricePaid = p.PricePaid,
+                purchasedAt = p.PurchasedAt
+            }).ToList(),
+            purchasedStoryIds,
+            children = account.Children ?? [],
+            subscriptionTier = string.IsNullOrWhiteSpace(account.SubscriptionTier) ? "Free" : account.SubscriptionTier,
+            subscriptionStartedAt = account.SubscriptionStartedAt,
+            subscriptionExpiresAt = account.SubscriptionExpiresAt,
+            subscriptionPricePaid = account.SubscriptionPricePaid,
+            isPremiumActive = account.IsPremiumActive,
+            createdAt = account.CreatedAt,
+            isDeleted = account.IsDeleted,
+            isUpdated = account.IsUpdated,
+            updatedAt = account.UpdatedAt
+        };
+    }
+
+    private static void SyncSampleAccount(Account account)
+    {
+        var sampleAccount = AccountDataSample.Accounts.FirstOrDefault(a => a.Id == account.Id);
+        if (sampleAccount != null && !ReferenceEquals(sampleAccount, account))
+        {
+            sampleAccount.SubscriptionTier = account.SubscriptionTier;
+            sampleAccount.SubscriptionStartedAt = account.SubscriptionStartedAt;
+            sampleAccount.SubscriptionExpiresAt = account.SubscriptionExpiresAt;
+            sampleAccount.SubscriptionPricePaid = account.SubscriptionPricePaid;
+            sampleAccount.OwnedStoryIds = account.OwnedStoryIds?.ToList() ?? [];
+            sampleAccount.PurchasedStories = account.PurchasedStories?.Select(p => new StoryPurchaseRecord
+            {
+                StoryId = p.StoryId,
+                StoryTitle = p.StoryTitle,
+                PricePaid = p.PricePaid,
+                PurchasedAt = p.PurchasedAt
+            }).ToList() ?? [];
+            sampleAccount.IsUpdated = account.IsUpdated;
+            sampleAccount.UpdatedAt = account.UpdatedAt;
+        }
+    }
 }
 
 public class LoginDto
 {
     public string Email { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
+}
+
+public class SubscribeDto
+{
+    public string? PaymentMethod { get; set; }
+    public string? PromoCode { get; set; }
 }

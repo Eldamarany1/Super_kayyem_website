@@ -106,7 +106,72 @@
                 </div>
             </div>
 
-            <!-- 2. Registered Children Information -->
+            <!-- 2. Subscription Management (SuperKayyem Plus) -->
+            <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 p-4 shadow-sm mb-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom border-secondary border-opacity-25 pb-3 mb-3">
+                    <h5 class="fw-bold text-white mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-award text-warning"></i>
+                        <span>إدارة الاشتراك (سوبر قيم بلس)</span>
+                    </h5>
+                    @if (Model.IsPremiumActive)
+                    {
+                        <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-3 py-2 fw-semibold">
+                            اشتراك شهري نشط (بلس)
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 px-3 py-2">
+                            خطة مجانية
+                        </span>
+                    }
+                </div>
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-5">
+                        <label asp-for="SubscriptionTier" class="form-label text-secondary small">نوع الباقة</label>
+                        <select asp-for="SubscriptionTier" id="subscriptionTierSelect" class="form-select bg-dark border-secondary border-opacity-50 text-light">
+                            <option value="Free">خطة مجانية</option>
+                            <option value="Premium">اشتراك شهري نشط (بلس) — 149 ج.م / شهرياً</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4" id="subscriptionExpiryGroup">
+                        <label asp-for="SubscriptionExpiresAt" class="form-label text-secondary small">تاريخ انتهاء الاشتراك</label>
+                        <input asp-for="SubscriptionExpiresAt"
+                               id="subscriptionExpiresAtInput"
+                               type="date"
+                               class="form-control bg-dark border-secondary border-opacity-50 text-light"
+                               value="@(Model.SubscriptionExpiresAt.HasValue ? Model.SubscriptionExpiresAt.Value.ToString("yyyy-MM-dd") : "")" />
+                    </div>
+
+                    <div class="col-md-3" id="subscriptionExtendGroup">
+                        <button type="button" id="extendSubscriptionBtn" class="btn btn-outline-warning w-100">
+                            تمديد +30 يوم
+                        </button>
+                    </div>
+
+                    <div class="col-md-4" id="subscriptionPriceGroup">
+                        <label asp-for="SubscriptionPricePaid" class="form-label text-secondary small">قيمة الاشتراك المدفوعة (ج.م)</label>
+                        <input asp-for="SubscriptionPricePaid"
+                               id="subscriptionPricePaidInput"
+                               type="number"
+                               step="0.01"
+                               min="0"
+                               class="form-control bg-dark border-secondary border-opacity-50 text-light"
+                               value="@(Model.SubscriptionPricePaid > 0 ? Model.SubscriptionPricePaid.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "0")" />
+                    </div>
+
+                    <div class="col-md-8">
+                        <div class="small text-secondary py-2">
+                            السعر الترويجي للإطلاق: <strong class="text-warning">149 ج.م / شهرياً</strong> (بدلاً من 200 ج.م).
+                            عند تحويل الحساب إلى الخطة المجانية يتم مسح تاريخ الانتهاء مع الاحتفاظ بجميع القصص المشتراة بشكل دائم.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Registered Children Information -->
             <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 p-4 shadow-sm mb-4">
                 <div class="d-flex justify-content-between align-items-center border-bottom border-secondary border-opacity-25 pb-3 mb-3">
                     <h5 class="fw-bold text-white mb-0 d-flex align-items-center gap-2">
@@ -185,4 +250,64 @@
             btn.textContent = 'عرض';
         }
     }
+
+    (function () {
+        var tierSelect = document.getElementById('subscriptionTierSelect');
+        var expiryGroup = document.getElementById('subscriptionExpiryGroup');
+        var extendGroup = document.getElementById('subscriptionExtendGroup');
+        var priceGroup = document.getElementById('subscriptionPriceGroup');
+        var expiryInput = document.getElementById('subscriptionExpiresAtInput');
+        var priceInput = document.getElementById('subscriptionPricePaidInput');
+        var extendBtn = document.getElementById('extendSubscriptionBtn');
+
+        function formatDateISO(d) {
+            var y = d.getFullYear();
+            var m = String(d.getMonth() + 1).padStart(2, '0');
+            var day = String(d.getDate()).padStart(2, '0');
+            return y + '-' + m + '-' + day;
+        }
+
+        function syncSubscriptionFields(isUserChange) {
+            if (!tierSelect) return;
+            var isPremium = tierSelect.value === 'Premium';
+            if (expiryGroup) expiryGroup.classList.toggle('d-none', !isPremium);
+            if (extendGroup) extendGroup.classList.toggle('d-none', !isPremium);
+            if (priceGroup) priceGroup.classList.toggle('d-none', !isPremium);
+
+            if (isPremium) {
+                if (!expiryInput.value) {
+                    var nextMonth = new Date();
+                    nextMonth.setDate(nextMonth.getDate() + 30);
+                    expiryInput.value = formatDateISO(nextMonth);
+                }
+                if (!priceInput.value || parseFloat(priceInput.value) <= 0) {
+                    priceInput.value = '149.00';
+                }
+            } else if (isUserChange && expiryInput) {
+                expiryInput.value = '';
+            }
+        }
+
+        if (tierSelect) {
+            tierSelect.addEventListener('change', function () {
+                syncSubscriptionFields(true);
+            });
+            syncSubscriptionFields(false);
+        }
+
+        if (extendBtn && expiryInput) {
+            extendBtn.addEventListener('click', function () {
+                var now = new Date();
+                var baseDate = now;
+                if (expiryInput.value) {
+                    var parsed = new Date(expiryInput.value + 'T00:00:00');
+                    if (!isNaN(parsed.getTime()) && parsed > now) {
+                        baseDate = parsed;
+                    }
+                }
+                baseDate.setDate(baseDate.getDate() + 30);
+                expiryInput.value = formatDateISO(baseDate);
+            });
+        }
+    })();
 </script>

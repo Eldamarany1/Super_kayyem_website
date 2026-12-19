@@ -10,6 +10,7 @@
     var totalChildren = Model?.Sum(a => a.Children?.Count ?? 0) ?? 0;
     @* Calculate average — (int) casts to integer, ToString("0") formats without decimals *@
     var avgChildren = totalAccounts > 0 ? ((int)totalChildren / totalAccounts).ToString("0") : "0";
+    var activePremiumCount = Model?.Count(a => a.IsPremiumActive) ?? 0;
 }
 
 <!-- Bootstrap Icons -->
@@ -19,7 +20,7 @@
 
     <!-- 1. Stats Cards -->
     <div class="row g-3 mb-4">
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 text-center py-4 shadow-sm h-100">
                 <div class="card-body p-0">
                     @* @totalAccounts = displays the local variable computed at the top of the view *@
@@ -28,7 +29,15 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 text-center py-4 shadow-sm h-100">
+                <div class="card-body p-0">
+                    <div class="display-6 fw-bold text-success mb-1">@activePremiumCount</div>
+                    <div class="text-secondary small fw-semibold">مشتركو سوبر قيم بلس النشطون</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 text-center py-4 shadow-sm h-100">
                 <div class="card-body p-0">
                     <div class="display-6 fw-bold text-info mb-1">@totalChildren</div>
@@ -36,7 +45,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="card bg-secondary bg-opacity-10 border-secondary border-opacity-25 rounded-3 text-center py-4 shadow-sm h-100">
                 <div class="card-body p-0">
                     <div class="display-6 fw-bold text-info mb-1">@avgChildren</div>
@@ -67,6 +76,7 @@
                         <th scope="col" class="py-3 px-3 text-start">كلمة المرور</th>
                         <th scope="col" class="py-3 px-3 text-start">النوع</th>
                         <th scope="col" class="py-3 px-3 text-start">تاريخ الميلاد</th>
+                        <th scope="col" class="py-3 px-3 text-start">الباقة / الاشتراك</th>
                         <th scope="col" class="py-3 px-3 text-start">الأطفال المسجلين</th>
                         <th scope="col" class="py-3 px-3 text-center" style="width: 150px;">الإجراءات</th>
                     </tr>
@@ -133,6 +143,27 @@
                                         @* Calculate age by subtracting birth year from current year *@
                                         (@((DateTime.Now.Year - account.DateOfBirth.Year)) سنة)
                                     </small>
+                                </td>
+
+                                <!-- Subscription Plan Badge -->
+                                <td class="py-3 px-3">
+                                    @if (account.IsPremiumActive)
+                                    {
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-2 py-1 fw-semibold">
+                                                اشتراك شهري نشط (بلس)
+                                            </span>
+                                            <small class="text-secondary" style="font-size: 0.72rem;">
+                                                ينتهي: @account.SubscriptionExpiresAt?.ToString("yyyy/MM/dd")
+                                            </small>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 px-2 py-1">
+                                            خطة مجانية
+                                        </span>
+                                    }
                                 </td>
 
                                 <!-- Registered children -->
@@ -205,8 +236,8 @@
                             @if (account.Children != null && account.Children.Count > 2)
                             {
                                 <tr class="collapse" id="@collapseId">
-                                    @* colspan="7" spans the cell across all 7 columns *@
-                                    <td colspan="7" class="bg-black bg-opacity-25 px-4 py-2">
+                                    @* colspan="9" spans the cell across all 9 columns *@
+                                    <td colspan="9" class="bg-black bg-opacity-25 px-4 py-2">
                                         <div class="d-flex align-items-center gap-2">
                                             <small class="text-secondary fw-semibold">جميع أطفال العميل:</small>
                                             <div class="d-flex flex-wrap gap-2">
@@ -232,7 +263,7 @@
                     {
                         @* Message shown when database collection is empty *@
                         <tr>
-                            <td colspan="8" class="text-center py-5 text-secondary">
+                            <td colspan="9" class="text-center py-5 text-secondary">
                                 <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                                 لا توجد حسابات عملاء مسجلة حالياً
                             </td>

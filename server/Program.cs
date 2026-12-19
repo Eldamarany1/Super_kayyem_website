@@ -4,6 +4,8 @@ using CloudinaryDotNet;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using SuperKayyem.Models;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -94,6 +96,12 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
+// Modern Web: Native Response Compression (Brotli & Gzip)
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
+
 // Configure CORS for frontend
 builder.Services.AddCors(options =>
 {
@@ -111,13 +119,70 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Idempotent backfill for existing MongoDB documents created before IsFree / Subscription fields were added.
+// MongoDB.EntityFrameworkCore throws InvalidOperationException when required non-nullable elements are missing.
+if (!string.IsNullOrWhiteSpace(mongoSettings?.AtlasURI))
+{
+    try
+    {
+        var mongoClient = new MongoClient(mongoSettings.AtlasURI);
+        var database = mongoClient.GetDatabase(mongoSettings.DatabaseName ?? "SuperKayyemDb");
+
+        var storiesCollection = database.GetCollection<BsonDocument>("Stories");
+        await storiesCollection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Exists("IsFree", false),
+            Builders<BsonDocument>.Update.Set("IsFree", false));
+
+        var accountsCollection = database.GetCollection<BsonDocument>("Accounts");
+        await accountsCollection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Exists("SubscriptionTier", false),
+            Builders<BsonDocument>.Update.Set("SubscriptionTier", "Free"));
+        await accountsCollection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Exists("SubscriptionPricePaid", false),
+            Builders<BsonDocument>.Update.Set("SubscriptionPricePaid", new BsonDecimal128(Decimal128.Zero)));
+        await accountsCollection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Exists("SubscriptionStartedAt", false),
+            Builders<BsonDocument>.Update.Set("SubscriptionStartedAt", BsonNull.Value));
+        await accountsCollection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Exists("SubscriptionExpiresAt", false),
+            Builders<BsonDocument>.Update.Set("SubscriptionExpiresAt", BsonNull.Value));
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Skipped MongoDB schema backfill for IsFree/Subscription fields on startup.");
+    }
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Admin/Error");
     app.UseHsts();
 }
 
-app.UseStaticFiles();
+// Modern Web Security & Performance Headers Middleware
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+    context.Response.Headers.Append("X-Frame-Options", "SAMEORIGIN");
+    context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
+    context.Response.Headers.Append("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    await next();
+});
+
+app.UseResponseCompression();
+
+// High-Performance Immutable Static File Caching
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var path = ctx.File.Name;
+        if (path.EndsWith(".css") || path.EndsWith(".js") || path.EndsWith(".svg") || path.EndsWith(".webp"))
+        {
+            ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+        }
+    }
+});
 
 app.UseRouting();
 

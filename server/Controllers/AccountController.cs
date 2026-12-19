@@ -274,6 +274,38 @@ public class AccountController : Controller
             existingAccount.ProfilePictureUrl = model.ProfilePictureUrl;
         }
 
+        // Update subscription status (SuperKayyem Plus) while preserving PurchasedStories permanently
+        bool isSettingPremium = string.Equals(model.SubscriptionTier, "Premium", StringComparison.OrdinalIgnoreCase);
+        if (isSettingPremium)
+        {
+            bool wasAlreadyActive = existingAccount.IsPremiumActive;
+            existingAccount.SubscriptionTier = "Premium";
+
+            if (!wasAlreadyActive || !existingAccount.SubscriptionStartedAt.HasValue)
+            {
+                existingAccount.SubscriptionStartedAt = DateTime.UtcNow;
+            }
+
+            if (model.SubscriptionExpiresAt.HasValue)
+            {
+                var expiryUtc = model.SubscriptionExpiresAt.Value.TimeOfDay == TimeSpan.Zero
+                    ? model.SubscriptionExpiresAt.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59)
+                    : model.SubscriptionExpiresAt.Value;
+                existingAccount.SubscriptionExpiresAt = DateTime.SpecifyKind(expiryUtc, DateTimeKind.Utc);
+            }
+            else if (!existingAccount.SubscriptionExpiresAt.HasValue || existingAccount.SubscriptionExpiresAt.Value <= DateTime.UtcNow)
+            {
+                existingAccount.SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30);
+            }
+
+            existingAccount.SubscriptionPricePaid = model.SubscriptionPricePaid > 0 ? model.SubscriptionPricePaid : 149m;
+        }
+        else
+        {
+            existingAccount.SubscriptionTier = "Free";
+            existingAccount.SubscriptionExpiresAt = null;
+        }
+
         // Update children list only if sent — prevents deleting the list if not provided
         if (model.Children != null)
         {

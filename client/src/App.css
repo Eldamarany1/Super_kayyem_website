@@ -48,7 +48,9 @@ body {
   border-radius: var(--border-radius-full, 9999px);
   font-weight: 700;
   font-size: 1rem;
-  transition: all 0.25s ease;
+  translate: 0 0;
+  scale: 1;
+  transition: translate 0.3s var(--ease-spring), scale 0.3s var(--ease-spring), background-color 0.2s ease, box-shadow 0.25s ease, border-color 0.2s ease;
   cursor: pointer;
   border: none;
   text-decoration: none;
@@ -57,25 +59,27 @@ body {
 .btn-primary {
   background-color: var(--primary-blue);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 4px 14px color-mix(in oklch, var(--primary-blue) 35%, transparent);
 }
 
 .btn-primary:hover {
   background-color: var(--primary-blue-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+  translate: 0 -2px;
+  scale: 1.02;
+  box-shadow: 0 8px 22px color-mix(in oklch, var(--primary-blue) 45%, transparent);
 }
 
 .btn-yellow {
   background-color: var(--primary-yellow);
   color: #1e293b;
-  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.3);
+  box-shadow: 0 4px 14px color-mix(in oklch, var(--primary-yellow) 35%, transparent);
 }
 
 .btn-yellow:hover {
   background-color: var(--primary-yellow-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.4);
+  translate: 0 -2px;
+  scale: 1.02;
+  box-shadow: 0 8px 22px color-mix(in oklch, var(--primary-yellow) 45%, transparent);
 }
 
 .btn-outline {
@@ -87,14 +91,25 @@ body {
 .btn-outline:hover {
   background: var(--primary-blue);
   color: #ffffff;
-  transform: translateY(-2px);
+  translate: 0 -2px;
+  scale: 1.02;
 }
 
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-  transform: none;
+  translate: 0 0;
+  scale: 1;
   box-shadow: none;
+}
+
+/* ================================================================
+   NATIVE VIEW TRANSITIONS (Baseline Web Platform)
+   ================================================================ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+  animation-timing-function: var(--ease-smooth);
 }
 
 /* Tags & Badges */

@@ -1,10 +1,24 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import '../styles/Auth.css';
 
+function getSafeRedirect(rawRedirect) {
+  if (!rawRedirect || typeof rawRedirect !== 'string') return '/';
+  const trimmed = rawRedirect.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '/';
+  }
+  return trimmed;
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams.get('redirect'));
+  const signupUrl = searchParams.get('redirect')
+    ? `/signup?redirect=${encodeURIComponent(redirectTarget)}`
+    : '/signup';
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,7 +46,13 @@ export function LoginPage() {
       }
 
       login(data);
-      navigate('/');
+      if (document.startViewTransition) {
+        document.startViewTransition(() => {
+          navigate(redirectTarget, { replace: true });
+        });
+      } else {
+        navigate(redirectTarget, { replace: true });
+      }
     } catch (err) {
       setErrorMessage(err.message || 'حدث خطأ في الاتصال بالخادم');
     } finally {
@@ -60,6 +80,7 @@ export function LoginPage() {
               className="form-control"
               id="email"
               placeholder="name@example.com"
+              autoComplete="username webauthn"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -73,6 +94,7 @@ export function LoginPage() {
               className="form-control"
               id="password"
               placeholder="••••••••"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -89,7 +111,7 @@ export function LoginPage() {
         </form>
 
         <div className="auth-footer">
-          <p>ليس لديك حساب؟ <Link to="/signup">أنشئ حساباً جديداً</Link></p>
+          <p>ليس لديك حساب؟ <Link to={signupUrl} viewTransition>أنشئ حساباً جديداً</Link></p>
         </div>
       </div>
     </div>

@@ -18,6 +18,10 @@ public class AdminDashboardViewModel
     // Analytics and charts dataset (for both initial view and live periodic polling)
     public DashboardAnalyticsDto Analytics { get; set; } = new();
 
+    // Subscription analytics (SuperKayyem Plus)
+    public int ActivePremiumSubscribersCount { get; set; }
+    public decimal CurrentMonthSubscriptionRevenue { get; set; }
+
     // Published content catalogs for executive PDF report export
     public List<Story> AllStories { get; set; } = [];
     public List<Article> AllArticles { get; set; } = [];
@@ -47,7 +51,10 @@ public class MonthlySalesChartData
     public List<string> Labels { get; set; } = [];
     public List<int> StoriesSoldCounts { get; set; } = [];
     public List<decimal> RevenueAmounts { get; set; } = [];
+    public List<decimal> SubscriptionRevenueAmounts { get; set; } = [];
     public int CurrentMonthTotalSalesCount { get; set; }
+    public decimal CurrentMonthStorySalesRevenue { get; set; }
+    public decimal CurrentMonthSubscriptionRevenue { get; set; }
     public decimal CurrentMonthTotalRevenue { get; set; }
 }
 
@@ -86,6 +93,10 @@ public class DashboardAnalyticsDto
     public int TotalParentAccounts { get; set; }
     public int TotalRegisteredChildren { get; set; }
     public double AverageChildrenPerAccount { get; set; }
+
+    // SuperKayyem Plus subscription metrics (strictly aggregated, no personal data)
+    public int ActivePremiumSubscribersCount { get; set; }
+    public decimal CurrentMonthSubscriptionRevenue { get; set; }
 
     public string MostPopularChildInterest { get; set; } = string.Empty;
     public string MostPopulatedAgeGroup { get; set; } = string.Empty;

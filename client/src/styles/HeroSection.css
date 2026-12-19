@@ -15,7 +15,7 @@
 .hero-section__glow {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(circle at 50% 30%, rgba(37, 99, 235, 0.1) 0%, transparent 60%);
+  background-image: radial-gradient(circle at 50% 30%, color-mix(in oklch, var(--primary-blue) 12%, transparent) 0%, transparent 60%);
   pointer-events: none;
 }
 
@@ -32,6 +32,13 @@
   box-shadow: var(--shadow-sm);
   margin-bottom: 1.5rem;
   border: 1px solid var(--border-color);
+  translate: 0 0;
+  transition: translate 0.35s var(--ease-spring), box-shadow 0.25s ease;
+}
+
+.hero-section__badge:hover {
+  translate: 0 -2px;
+  box-shadow: var(--shadow-md);
 }
 
 .hero-section__title {
@@ -40,6 +47,7 @@
   color: var(--text-primary);
   margin-bottom: 1.2rem;
   line-height: 1.3;
+  text-wrap: balance;
 }
 
 .hero-section__title span {
@@ -52,6 +60,7 @@
   margin: 0 auto 2.2rem;
   color: var(--text-secondary);
   line-height: 1.8;
+  text-wrap: pretty;
 }
 
 .hero-section__cta-group {
@@ -70,8 +79,10 @@
   padding: 14px 34px;
   border-radius: var(--border-radius-full, 9999px);
   font-size: 1.05rem;
-  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.3);
-  transition: all 0.25s ease;
+  box-shadow: 0 4px 16px color-mix(in oklch, var(--primary-yellow) 40%, transparent);
+  translate: 0 0;
+  scale: 1;
+  transition: translate 0.35s var(--ease-spring), scale 0.35s var(--ease-spring), box-shadow 0.3s ease;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -79,8 +90,9 @@
 
 .hero-section__btn-main:hover {
   background: var(--primary-yellow-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.4);
+  translate: 0 -3px;
+  scale: 1.03;
+  box-shadow: 0 10px 28px color-mix(in oklch, var(--primary-yellow) 50%, transparent);
 }
 
 .hero-section__btn-sec {
@@ -91,13 +103,14 @@
   padding: 14px 28px;
   border-radius: var(--border-radius-full, 9999px);
   font-size: 1rem;
-  transition: all 0.25s ease;
+  translate: 0 0;
+  transition: translate 0.35s var(--ease-spring), border-color 0.25s ease, color 0.25s ease;
 }
 
 .hero-section__btn-sec:hover {
   border-color: var(--primary-blue);
   color: var(--primary-blue);
-  transform: translateY(-2px);
+  translate: 0 -3px;
 }
 
 .hero-section__values {

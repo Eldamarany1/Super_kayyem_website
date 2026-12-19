@@ -18,6 +18,7 @@ import ArticleDetailsPage from './pages/ArticleDetailsPage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import ProfilePage from './pages/ProfilePage';
+import PlansPage from './pages/PlansPage';
 
 // Layout Components
 import Navbar from './components/layout/Navbar';
@@ -48,6 +49,7 @@ function AppContent() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/plans" element={<PlansPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

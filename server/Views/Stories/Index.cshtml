@@ -104,8 +104,15 @@
                                 <td>
                                     @(story.TargetAge.HasValue ? $"{story.TargetAge.Value} سنوات" : "—")
                                 </td>
-                                <td class="text-light">
-                                    @story.Price.ToString("F0") EGP
+                                <td>
+                                    @if (story.IsFree)
+                                    {
+                                        <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-2 py-1 fw-semibold">مجانية</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-light">@story.Price.ToString("F0") ج.م</span>
+                                    }
                                 </td>
                                 <td>
                                     @if (!string.IsNullOrWhiteSpace(story.PdfUrl))

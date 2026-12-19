@@ -33,7 +33,7 @@ export function StoriesSection({ stories, loading, onStoryClick }) {
         </div>
 
         <div className="stories-section__footer">
-          <Link to="/library" className="stories-section__more-btn">
+          <Link to="/library" viewTransition className="stories-section__more-btn">
             <span>تصفح جميع القصص في المكتبة</span>
             <span>←</span>
           </Link>

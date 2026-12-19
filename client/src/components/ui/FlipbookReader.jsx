@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import '../../styles/FlipbookReader.css';
 
 const PDFJS_CDN_WORKERS = [
@@ -340,7 +341,18 @@ async function renderStoryPagesToCanvases(story) {
 
 const generateCanvasesFromStoryPages = renderStoryPagesToCanvases;
 
-export function FlipbookReader({ story }) {
+export function FlipbookReader({
+  story,
+  maxAllowedPages,
+  paywallMode = null,
+  storyPrice,
+  storyId,
+  storyTitle,
+  onPurchaseStory,
+  currentPath,
+  isPurchasing = false,
+  purchaseError = '',
+}) {
   const wrapperRef = useRef(null);
   const stageRef = useRef(null);
   const zoomLayerRef = useRef(null);
@@ -365,6 +377,11 @@ export function FlipbookReader({ story }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDraggingPan, setIsDraggingPan] = useState(false);
+
+  // Paywall overlay state
+  const [showPaywall, setShowPaywall] = useState(false);
+  const [localPurchaseError, setLocalPurchaseError] = useState('');
+  const [localPurchasing, setLocalPurchasing] = useState(false);
 
   // Load PDF from story.pdfUrl (via /api/stories/{id}/pdf proxy or direct URL), fallback to story.pages
   useEffect(() => {
@@ -488,11 +505,57 @@ export function FlipbookReader({ story }) {
     return () => window.removeEventListener('resize', updateLayoutSize);
   }, [updateLayoutSize, isFullscreen]);
 
-  // Calculate maximum index based on mode
+  // Calculate maximum index based on mode & 25% sample paywall enforcement
   const totalPages = pageCanvases.length;
   const maxIndex = singleMode
     ? Math.max(0, totalPages - 1)
     : Math.max(0, Math.floor((totalPages - 1) / 2));
+
+  // Resolve effective allowed pages:
+  // - Explicit numeric maxAllowedPages > 0 is enforced strictly
+  // - maxAllowedPages === null with no paywallMode means full access
+  // - paywallMode set without explicit number computes dynamic 25% sample from loaded pages
+  const effectiveMaxPages =
+    totalPages === 0
+      ? null
+      : typeof maxAllowedPages === 'number' && maxAllowedPages > 0
+      ? Math.min(totalPages, maxAllowedPages)
+      : maxAllowedPages === null && !paywallMode
+      ? null
+      : paywallMode
+      ? Math.max(1, Math.ceil(totalPages * 0.25))
+      : null;
+
+  const isSampleLimited = effectiveMaxPages != null && effectiveMaxPages < totalPages;
+  const activePaywallMode = isSampleLimited ? paywallMode : null;
+  const hasPaywallGate = effectiveMaxPages != null && Boolean(paywallMode);
+
+  const allowedMaxIndex = hasPaywallGate
+    ? singleMode
+      ? Math.min(maxIndex, Math.max(0, effectiveMaxPages - 1))
+      : Math.min(maxIndex, Math.max(0, Math.floor((effectiveMaxPages - 1) / 2)))
+    : maxIndex;
+
+  // Keep currentIndex within allowed sample bounds when resizing or switching access
+  useEffect(() => {
+    if (hasPaywallGate && currentIndex > allowedMaxIndex) {
+      setCurrentIndex(allowedMaxIndex); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, [hasPaywallGate, allowedMaxIndex, currentIndex]);
+
+  // Dismiss paywall automatically once access is unlocked (e.g. after login/purchase/subscribe)
+  useEffect(() => {
+    if (!hasPaywallGate) {
+      setShowPaywall(false); // eslint-disable-line react-hooks/set-state-in-effect
+      setLocalPurchaseError('');
+    }
+  }, [hasPaywallGate]);
+
+  // Reset paywall overlay when switching stories
+  useEffect(() => {
+    setShowPaywall(false); // eslint-disable-line react-hooks/set-state-in-effect
+    setLocalPurchaseError('');
+  }, [story?.id]);
 
   const resetZoom = useCallback(() => {
     setZoom(1);
@@ -500,6 +563,7 @@ export function FlipbookReader({ story }) {
   }, []);
 
   const handleToggleKidZoom = () => {
+    if (showPaywall) return;
     if (zoom > 1.05) {
       resetZoom();
     } else {
@@ -510,45 +574,81 @@ export function FlipbookReader({ story }) {
     }
   };
 
-  const flipNext = useCallback(() => {
-    setCurrentIndex((prev) => {
-      if (prev >= maxIndex) return prev;
-      setTurningIndex(prev);
-      setTimeout(() => setTurningIndex(null), 700);
-      playPageFlipSound(audioCtxRef, soundEnabled);
-      return prev + 1;
-    });
+  const triggerPaywall = useCallback(() => {
     resetZoom();
-  }, [maxIndex, soundEnabled, resetZoom]);
+    setShowPaywall(true);
+  }, [resetZoom]);
+
+  const flipNext = useCallback(() => {
+    if (showPaywall) return;
+    if (hasPaywallGate && currentIndex >= allowedMaxIndex) {
+      triggerPaywall();
+      return;
+    }
+    if (currentIndex >= maxIndex) return;
+
+    const target = currentIndex + 1;
+    if (hasPaywallGate && target > allowedMaxIndex) {
+      triggerPaywall();
+      return;
+    }
+    setTurningIndex(currentIndex);
+    setCurrentIndex(target);
+    setTimeout(() => setTurningIndex(null), 700);
+    playPageFlipSound(audioCtxRef, soundEnabled);
+    resetZoom();
+  }, [showPaywall, hasPaywallGate, currentIndex, allowedMaxIndex, maxIndex, soundEnabled, resetZoom, triggerPaywall]);
 
   const flipPrev = useCallback(() => {
-    setCurrentIndex((prev) => {
-      if (prev <= 0) return prev;
-      const target = prev - 1;
-      setTurningIndex(target);
-      setTimeout(() => setTurningIndex(null), 700);
-      playPageFlipSound(audioCtxRef, soundEnabled);
-      return target;
-    });
+    if (showPaywall) {
+      setShowPaywall(false);
+      return;
+    }
+    if (currentIndex <= 0) return;
+    const target = currentIndex - 1;
+    setTurningIndex(target);
+    setCurrentIndex(target);
+    setTimeout(() => setTurningIndex(null), 700);
+    playPageFlipSound(audioCtxRef, soundEnabled);
     resetZoom();
-  }, [soundEnabled, resetZoom]);
+  }, [showPaywall, currentIndex, soundEnabled, resetZoom]);
+
+  // Guarded page-jump helper enforcing sample boundaries
+  // eslint-disable-next-line no-unused-vars
+  const jumpToPage = useCallback((pageIndex) => {
+    const clampedMin = Math.max(0, pageIndex);
+    if (hasPaywallGate && clampedMin > allowedMaxIndex) {
+      setCurrentIndex(allowedMaxIndex);
+      triggerPaywall();
+      return;
+    }
+    setCurrentIndex(Math.min(maxIndex, clampedMin));
+    resetZoom();
+  }, [hasPaywallGate, allowedMaxIndex, maxIndex, resetZoom, triggerPaywall]);
 
   // Keyboard arrows support
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (e.target && e.target.closest && e.target.closest('input, textarea, select')) {
+        return;
+      }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         flipNext(); // In Arabic RTL, pressing Left advances to the next page
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         flipPrev();
-      } else if (e.key === 'Escape' && zoom > 1.05) {
-        resetZoom();
+      } else if (e.key === 'Escape') {
+        if (showPaywall) {
+          setShowPaywall(false);
+        } else if (zoom > 1.05) {
+          resetZoom();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [flipNext, flipPrev, zoom, resetZoom]);
+  }, [flipNext, flipPrev, zoom, resetZoom, showPaywall]);
 
   // Fullscreen toggle
   const handleToggleFullscreen = () => {
@@ -582,7 +682,8 @@ export function FlipbookReader({ story }) {
   };
 
   const onPointerDown = (e) => {
-    if (e.target.closest('button')) return;
+    if (showPaywall) return;
+    if (e.target.closest('button, a, .sk-paywall-overlay')) return;
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     gestureRef.current = {
@@ -632,11 +733,17 @@ export function FlipbookReader({ story }) {
     setIsDraggingPan(false);
   };
 
-  // Build leaf descriptor list for rendering
+  // Build leaf descriptor list for rendering (with 1-based page numbers for sample lock masking)
   const leavesData = [];
   if (singleMode) {
     for (let i = 0; i < totalPages; i++) {
-      leavesData.push({ index: i, frontCanvas: pageCanvases[i], backCanvas: null });
+      leavesData.push({
+        index: i,
+        frontCanvas: pageCanvases[i],
+        frontPageNum: i + 1,
+        backCanvas: null,
+        backPageNum: null,
+      });
     }
   } else {
     const remaining = Math.max(0, totalPages - 1);
@@ -645,7 +752,9 @@ export function FlipbookReader({ story }) {
       leavesData.push({
         index: k,
         frontCanvas: pageCanvases[2 * k + 1] || null, // Left side page (Page 2, 4, 6...)
+        frontPageNum: 2 * k + 2,
         backCanvas: pageCanvases[2 * k + 2] || null,  // Right side page after flip (Page 3, 5, 7...)
+        backPageNum: 2 * k + 3,
       });
     }
   }
@@ -655,10 +764,40 @@ export function FlipbookReader({ story }) {
   if (!singleMode && totalPages > 1) {
     const rightP = currentIndex * 2 + 1;
     const leftP = currentIndex * 2 + 2;
-    pageLabel = leftP <= totalPages
-      ? `صفحة ${rightP} - ${leftP} من ${totalPages}`
-      : `صفحة ${rightP} من ${totalPages}`;
+    const leftAllowed = !hasPaywallGate || leftP <= effectiveMaxPages;
+    pageLabel =
+      leftP <= totalPages && leftAllowed
+        ? `صفحة ${rightP} - ${leftP} من ${totalPages}`
+        : `صفحة ${rightP} من ${totalPages}`;
   }
+
+  const resolvedTitle = storyTitle || story?.title || 'قارئ القصص التفاعلي';
+  const resolvedId = storyId ?? story?.id;
+  const resolvedPrice = Number(storyPrice ?? story?.price ?? 0);
+  const formattedPrice = Number.isFinite(resolvedPrice) ? resolvedPrice.toFixed(0) : '0';
+  const redirectTarget = currentPath || (resolvedId ? `/story/${resolvedId}` : '/library');
+  const encodedRedirect = encodeURIComponent(redirectTarget);
+  const buying = isPurchasing || localPurchasing;
+  const activeError = purchaseError || localPurchaseError;
+
+  const handleBuyStoryClick = async () => {
+    if (!onPurchaseStory || buying) return;
+    setLocalPurchaseError('');
+    setLocalPurchasing(true);
+    try {
+      const result = await onPurchaseStory();
+      if (result && result.success === false) {
+        setLocalPurchaseError(result.error || 'تعذر إتمام شراء القصة حالياً، يرجى المحاولة مرة أخرى.');
+      }
+    } catch (err) {
+      setLocalPurchaseError(err?.message || 'حدث خطأ أثناء إتمام الشراء.');
+    } finally {
+      setLocalPurchasing(false);
+    }
+  };
+
+  const atSampleBoundary = hasPaywallGate && currentIndex >= allowedMaxIndex;
+  const nextDisabled = !hasPaywallGate && currentIndex >= maxIndex;
 
   return (
     <div
@@ -668,9 +807,18 @@ export function FlipbookReader({ story }) {
     >
       {/* Top Child-Friendly Bar */}
       <div className="sk-flipbook-topbar">
-        <div className="sk-flipbook-title-badge">
-          <span>📖</span>
-          <span>{story?.title || 'قارئ القصص التفاعلي'}</span>
+        <div className="sk-flipbook-title-group">
+          <div className="sk-flipbook-title-badge">
+            <span>📖</span>
+            <span>{resolvedTitle}</span>
+          </div>
+
+          {hasPaywallGate && totalPages > 0 && (
+            <span className="sk-sample-badge" role="status">
+              <span>🔓</span>
+              <span>عينة مجانية: حتى صفحة {effectiveMaxPages} من {totalPages}</span>
+            </span>
+          )}
         </div>
 
         <div className="sk-flipbook-tools">
@@ -788,13 +936,22 @@ export function FlipbookReader({ story }) {
                   ? item.index + 1
                   : total - item.index;
 
+                  const isFrontLocked =
+                    hasPaywallGate &&
+                    item.frontPageNum != null &&
+                    item.frontPageNum > effectiveMaxPages;
+                  const isBackLocked =
+                    hasPaywallGate &&
+                    item.backPageNum != null &&
+                    item.backPageNum > effectiveMaxPages;
+
                 return (
                   <div
                     key={item.index}
                     className={`sk-leaf${isFlipped ? ' flipped' : ''}`}
                     style={{ zIndex }}
                     onClick={() => {
-                      if (zoom > 1.05 || gestureRef.current.moved) return;
+                      if (zoom > 1.05 || gestureRef.current.moved || showPaywall) return;
                       if (!isFlipped && item.index === currentIndex) {
                         flipNext();
                       } else if (isFlipped && item.index === currentIndex - 1) {
@@ -803,11 +960,27 @@ export function FlipbookReader({ story }) {
                     }}
                   >
                     <div className="sk-leaf-face sk-leaf-front">
-                      <CanvasFace canvas={item.frontCanvas} />
+                      {isFrontLocked ? (
+                        <LockedPageFace
+                          pageNum={item.frontPageNum}
+                          paywallMode={activePaywallMode || paywallMode}
+                          onUnlock={triggerPaywall}
+                        />
+                      ) : (
+                        <CanvasFace canvas={item.frontCanvas} />
+                      )}
                       <div className="sk-gutter-overlay" />
                     </div>
                     <div className="sk-leaf-face sk-leaf-back">
-                      <CanvasFace canvas={item.backCanvas} />
+                      {isBackLocked ? (
+                        <LockedPageFace
+                          pageNum={item.backPageNum}
+                          paywallMode={activePaywallMode || paywallMode}
+                          onUnlock={triggerPaywall}
+                        />
+                      ) : (
+                        <CanvasFace canvas={item.backCanvas} />
+                      )}
                       <div className="sk-gutter-overlay" />
                     </div>
                   </div>
@@ -816,6 +989,97 @@ export function FlipbookReader({ story }) {
             </div>
           </div>
         </div>
+
+        {/* In-Reader Paywall Overlay (preserves 3D stage layout underneath) */}
+        {showPaywall && hasPaywallGate && (
+          <div
+            className="sk-paywall-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sk-paywall-title"
+          >
+            <div className="sk-paywall-card">
+              <button
+                type="button"
+                className="sk-paywall-close"
+                onClick={() => setShowPaywall(false)}
+                aria-label="العودة إلى صفحات العينة"
+              >
+                ✕
+              </button>
+
+              {paywallMode === 'guest-free' ? (
+                <>
+                  <div className="sk-paywall-icon">🔐</div>
+                  <h3 id="sk-paywall-title" className="sk-paywall-title">
+                    انتهت العينة المجانية
+                  </h3>
+                  <p className="sk-paywall-text">
+                    لقد أنهيت العينة المجانية! سجل دخولك مجاناً لاستكمال قراءة القصة كاملة.
+                  </p>
+                  <div className="sk-paywall-actions">
+                    <Link
+                      to={`/login?redirect=${encodedRedirect}`}
+                      className="sk-paywall-btn sk-paywall-btn--primary"
+                    >
+                      تسجيل الدخول
+                    </Link>
+                    <Link
+                      to={`/signup?redirect=${encodedRedirect}`}
+                      className="sk-paywall-btn sk-paywall-btn--secondary"
+                    >
+                      إنشاء حساب مجاني
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="sk-paywall-promo-pill">عرض الإطلاق — وفر 25%</div>
+                  <div className="sk-paywall-icon">👑</div>
+                  <h3 id="sk-paywall-title" className="sk-paywall-title">
+                    افتح القصة كاملة الآن
+                  </h3>
+                  <p className="sk-paywall-text">
+                    لقد قرأت العينة المجانية (حتى صفحة {effectiveMaxPages} من {totalPages}). اختر الطريقة الأنسب لأسرتك لمتابعة القراءة كاملة:
+                  </p>
+
+                  {activeError && (
+                    <div className="sk-paywall-error" role="alert">
+                      {activeError}
+                    </div>
+                  )}
+
+                  <div className="sk-paywall-actions">
+                    <Link
+                      to="/plans"
+                      className="sk-paywall-btn sk-paywall-btn--premium"
+                    >
+                      اشترك في سوبر قيم بلس (149 ج.م/شهرياً) لفتح كل القصص
+                    </Link>
+                    <button
+                      type="button"
+                      className="sk-paywall-btn sk-paywall-btn--secondary"
+                      onClick={handleBuyStoryClick}
+                      disabled={buying}
+                    >
+                      {buying
+                        ? 'جاري إتمام الشراء...'
+                        : `شراء هذه القصة فقط (${formattedPrice} ج.م)`}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="sk-paywall-back-link"
+                onClick={() => setShowPaywall(false)}
+              >
+                ← العودة لتصفح صفحات العينة
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom Kid-Friendly Navigation Controls */}
@@ -823,7 +1087,7 @@ export function FlipbookReader({ story }) {
         <button
           type="button"
           className="sk-nav-btn"
-          disabled={currentIndex <= 0}
+          disabled={currentIndex <= 0 && !showPaywall}
           onClick={flipPrev}
           aria-label="الصفحة السابقة"
         >
@@ -831,19 +1095,53 @@ export function FlipbookReader({ story }) {
           <span>السابق</span>
         </button>
 
-        <div className="sk-page-pill">{pageLabel}</div>
+        <div className="sk-page-pill-group">
+          <div className="sk-page-pill">{pageLabel}</div>
+          {hasPaywallGate && totalPages > 0 && (
+            <span className="sk-sample-footer-note">
+              عينة حتى ص {effectiveMaxPages}
+            </span>
+          )}
+        </div>
 
         <button
           type="button"
-          className="sk-nav-btn"
-          disabled={currentIndex >= maxIndex}
+          className={`sk-nav-btn${atSampleBoundary ? ' sk-nav-btn--locked' : ''}`}
+          disabled={nextDisabled}
           onClick={flipNext}
-          aria-label="الصفحة التالية"
+          aria-label={atSampleBoundary ? 'افتح باقي صفحات القصة' : 'الصفحة التالية'}
         >
-          <span>التالي</span>
-          <span>⬅️</span>
+          <span>{atSampleBoundary ? 'متابعة القراءة' : 'التالي'}</span>
+          <span>{atSampleBoundary ? '🔒' : '⬅️'}</span>
         </button>
       </div>
+    </div>
+  );
+}
+
+function LockedPageFace({ pageNum, paywallMode, onUnlock }) {
+  return (
+    <div className="sk-locked-page">
+      <div className="sk-locked-page__icon">{paywallMode === 'guest-free' ? '🔐' : '👑'}</div>
+      <div className="sk-locked-page__title">نهاية العينة المجانية</div>
+      <p className="sk-locked-page__desc">
+        {paywallMode === 'guest-free'
+          ? 'سجل دخولك مجاناً لمتابعة القراءة'
+          : 'اشترك في بلس أو اشترِ القصة لفتح باقي الصفحات'}
+      </p>
+      <button
+        type="button"
+        className="sk-locked-page__btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          onUnlock?.();
+        }}
+      >
+        {paywallMode === 'guest-free' ? 'تسجيل الدخول مجاناً' : 'فتح القصة كاملة'}
+      </button>
+      {pageNum != null && (
+        <span className="sk-locked-page__num">صفحة {pageNum}</span>
+      )}
     </div>
   );
 }

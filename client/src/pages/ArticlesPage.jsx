@@ -147,6 +147,7 @@ export function ArticlesPage() {
                 <Link
                   key={article.id}
                   to={`/articles/${article.id}`}
+                  viewTransition
                   className="article-card"
                   aria-label={article.title}
                 >
