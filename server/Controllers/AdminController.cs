@@ -184,7 +184,9 @@ public class AdminController : Controller
             Analytics = analytics,
             AllStories = stories.OrderBy(s => s.Id).ToList(),
             AllArticles = articles.OrderByDescending(a => a.PublishedAt).ToList(),
-            StoryCurrentMonthSalesCount = storySalesMap
+            StoryCurrentMonthSalesCount = storySalesMap,
+            ActivePremiumSubscribersCount = analytics.ActivePremiumSubscribersCount,
+            CurrentMonthSubscriptionRevenue = analytics.CurrentMonthSubscriptionRevenue
         };
 
         return View(viewModel);
@@ -245,7 +247,24 @@ public class AdminController : Controller
             .Where(p => p.PurchasedAt.Year == now.Year && p.PurchasedAt.Month == now.Month)
             .ToList();
 
-        // 1. Monthly Sales Line Chart: 4 Weeks Breakdown
+        // Active Premium Subscribers & Current-Month Subscription Revenue (SuperKayyem Plus)
+        var activePremiumAccounts = accounts.Where(a => a.IsPremiumActive).ToList();
+        int activePremiumSubscribersCount = activePremiumAccounts.Count;
+
+        var currentMonthSubscriptions = activePremiumAccounts
+            .Where(a => a.SubscriptionStartedAt.HasValue
+                     && a.SubscriptionStartedAt.Value.Year == now.Year
+                     && a.SubscriptionStartedAt.Value.Month == now.Month)
+            .ToList();
+
+        decimal subW1 = currentMonthSubscriptions.Where(a => a.SubscriptionStartedAt!.Value.Day >= 1 && a.SubscriptionStartedAt.Value.Day <= 7).Sum(a => a.SubscriptionPricePaid > 0 ? a.SubscriptionPricePaid : 149m);
+        decimal subW2 = currentMonthSubscriptions.Where(a => a.SubscriptionStartedAt!.Value.Day >= 8 && a.SubscriptionStartedAt.Value.Day <= 14).Sum(a => a.SubscriptionPricePaid > 0 ? a.SubscriptionPricePaid : 149m);
+        decimal subW3 = currentMonthSubscriptions.Where(a => a.SubscriptionStartedAt!.Value.Day >= 15 && a.SubscriptionStartedAt.Value.Day <= 21).Sum(a => a.SubscriptionPricePaid > 0 ? a.SubscriptionPricePaid : 149m);
+        decimal subW4 = currentMonthSubscriptions.Where(a => a.SubscriptionStartedAt!.Value.Day >= 22).Sum(a => a.SubscriptionPricePaid > 0 ? a.SubscriptionPricePaid : 149m);
+        decimal currentMonthSubscriptionRevenue = subW1 + subW2 + subW3 + subW4;
+        decimal currentMonthStoryRevenue = currentMonthPurchases.Sum(p => p.PricePaid);
+
+        // 1. Monthly Sales Line Chart: 4 Weeks Breakdown (Stories + Subscriptions)
         var w1 = currentMonthPurchases.Where(p => p.PurchasedAt.Day >= 1 && p.PurchasedAt.Day <= 7).ToList();
         var w2 = currentMonthPurchases.Where(p => p.PurchasedAt.Day >= 8 && p.PurchasedAt.Day <= 14).ToList();
         var w3 = currentMonthPurchases.Where(p => p.PurchasedAt.Day >= 15 && p.PurchasedAt.Day <= 21).ToList();
@@ -256,8 +275,11 @@ public class AdminController : Controller
             Labels = ["الأسبوع 1", "الأسبوع 2", "الأسبوع 3", "الأسبوع 4"],
             StoriesSoldCounts = [w1.Count, w2.Count, w3.Count, w4.Count],
             RevenueAmounts = [w1.Sum(p => p.PricePaid), w2.Sum(p => p.PricePaid), w3.Sum(p => p.PricePaid), w4.Sum(p => p.PricePaid)],
+            SubscriptionRevenueAmounts = [subW1, subW2, subW3, subW4],
             CurrentMonthTotalSalesCount = currentMonthPurchases.Count,
-            CurrentMonthTotalRevenue = currentMonthPurchases.Sum(p => p.PricePaid)
+            CurrentMonthStorySalesRevenue = currentMonthStoryRevenue,
+            CurrentMonthSubscriptionRevenue = currentMonthSubscriptionRevenue,
+            CurrentMonthTotalRevenue = currentMonthStoryRevenue + currentMonthSubscriptionRevenue
         };
 
         // 2. Category Pie Chart: Stories by Moral Value
@@ -360,6 +382,8 @@ public class AdminController : Controller
             TotalParentAccounts = totalParents,
             TotalRegisteredChildren = totalChildrenCount,
             AverageChildrenPerAccount = avgChildren,
+            ActivePremiumSubscribersCount = activePremiumSubscribersCount,
+            CurrentMonthSubscriptionRevenue = currentMonthSubscriptionRevenue,
             MostPopularChildInterest = interestLabels.FirstOrDefault() ?? "التعاون",
             MostPopulatedAgeGroup = mostPopulatedAge,
             MonthlySalesChart = monthlySalesChart,

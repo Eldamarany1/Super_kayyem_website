@@ -1,16 +1,59 @@
 import { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import '../../styles/StoryCard.css';
 
 export function StoryCard({ story, onClick }) {
+  const [imgError, setImgError] = useState(false);
+  const { isAuthenticated, isPremiumActive, purchasedStoryIds } = useAuth();
+
   if (!story) return null;
 
-  const [imgError, setImgError] = useState(false);
+  const isFree = story.isFree === true || story.IsFree === true;
+  const isPurchased =
+    story.id != null &&
+    Array.isArray(purchasedStoryIds) &&
+    purchasedStoryIds.some((pid) => String(pid) === String(story.id));
+  const isGuestLocked = !isAuthenticated && !isFree;
+  const hasFullAccess =
+    (isAuthenticated && isFree) ||
+    Boolean(isPremiumActive) ||
+    isPurchased;
 
   const category = story.category || story.valueLearned || '';
-  const priceFormatted = parseFloat(story.price ?? 0).toFixed(2);
+  const priceNum = parseFloat(story.price ?? 0);
+  const priceFormatted = Number.isFinite(priceNum)
+    ? priceNum % 1 === 0
+      ? String(priceNum)
+      : priceNum.toFixed(2)
+    : '0';
   const cover = story.coverImage || story.coverImageUrl || story.CoverImage || story.CoverImageUrl || '';
   const hasPdf = Boolean(story.pdfUrl || story.PdfUrl);
   const age = story.targetAge || story.targetAgeGroup;
+
+  // Badge label & modifier strictly matching access control matrix
+  let badgeText = `${priceFormatted} ج.م`;
+  let badgeModifier = '';
+  if (isFree) {
+    badgeText = 'مجانية';
+    badgeModifier = ' story-card__price-badge--free';
+  } else if (isPremiumActive) {
+    badgeText = 'متاحة باشتراكك';
+    badgeModifier = ' story-card__price-badge--premium';
+  } else if (isPurchased) {
+    badgeText = 'مملوكة لك';
+    badgeModifier = ' story-card__price-badge--owned';
+  }
+
+  let hoverLabel = 'عرض التفاصيل ←';
+  if (isGuestLocked) {
+    hoverLabel = 'سجل دخولك للمتابعة ←';
+  } else if (!isAuthenticated && isFree) {
+    hoverLabel = 'تصفح عينة مجانية ←';
+  } else if (!hasFullAccess) {
+    hoverLabel = 'تصفح العينة (25%) ←';
+  } else {
+    hoverLabel = 'اقرأ القصة الآن ←';
+  }
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -41,13 +84,19 @@ export function StoryCard({ story, onClick }) {
           <div className="story-card__cover-placeholder">📖</div>
         )}
 
-        <span className="story-card__price-badge">
-          {priceFormatted} EGP
+        <span className={`story-card__price-badge${badgeModifier}`}>
+          {badgeText}
         </span>
 
         {category && (
           <span className="story-card__category-badge">
             {category}
+          </span>
+        )}
+
+        {isGuestLocked && (
+          <span className="story-card__lock-badge" title="يتطلب تسجيل الدخول">
+            🔒 للأعضاء
           </span>
         )}
 
@@ -59,7 +108,7 @@ export function StoryCard({ story, onClick }) {
 
         <div className="story-card__hover-overlay">
           <span className="story-card__hover-label">
-            عرض التفاصيل ←
+            {hoverLabel}
           </span>
         </div>
       </div>

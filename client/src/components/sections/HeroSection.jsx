@@ -25,6 +25,7 @@ export function HeroSection({ onExploreClick }) {
         <div className="hero-section__cta-group">
           <Link
             to="/library"
+            viewTransition
             className="hero-section__btn-main"
           >
             <span>📚</span>
@@ -33,6 +34,7 @@ export function HeroSection({ onExploreClick }) {
 
           <Link
             to="/signup"
+            viewTransition
             className="hero-section__btn-sec"
           >
             أنشئ حساباً مجانياً

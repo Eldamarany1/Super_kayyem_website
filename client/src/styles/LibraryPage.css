@@ -31,6 +31,7 @@
   font-weight: 900;
   margin: 0 0 12px;
   position: relative;
+  text-wrap: balance;
 }
 
 .library-hero__subtitle {
@@ -38,6 +39,7 @@
   font-size: 1.1rem;
   margin: 0;
   position: relative;
+  text-wrap: pretty;
 }
 
 /* ── Filter strip card ──────────────────────────────────────── */
@@ -46,9 +48,10 @@
   border-radius: var(--border-radius-lg, 20px);
   padding: 20px 24px;
   box-shadow: var(--shadow);
-  transform: translateY(-30px);
+  translate: 0 -30px;
   margin-bottom: 10px;
   border: 1px solid var(--border-color);
+  transition: translate 0.4s var(--ease-spring), box-shadow 0.3s ease;
 }
 
 .library-filters .search-box {
@@ -75,12 +78,13 @@
   font-weight: 600;
   cursor: pointer;
   outline: none;
+  accent-color: var(--primary-blue);
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .age-dropdown:focus {
   border-color: var(--primary-blue);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary-blue) 25%, transparent);
 }
 
 /* ── Results count bar ──────────────────────────────────────── */

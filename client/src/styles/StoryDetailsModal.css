@@ -1,16 +1,17 @@
 /* ============================================================
    StoryDetailsModal.css — Styles for StoryDetailsModal.jsx
+   Enhanced with Modern Web Platform Standards (@starting-style & Spring Physics)
    ============================================================ */
 
 /* ── Keyframes ──────────────────────────────────────────────── */
 @keyframes sdmSlideIn {
-  from { opacity: 0; transform: translateY(30px) scale(0.96); }
-  to   { opacity: 1; transform: translateY(0)    scale(1);    }
+  from { opacity: 0; translate: 0 30px; scale: 0.94; }
+  to   { opacity: 1; translate: 0 0;    scale: 1;    }
 }
 
 @keyframes sdmSlideOut {
-  from { opacity: 1; transform: translateY(0)    scale(1);    }
-  to   { opacity: 0; transform: translateY(20px) scale(0.97); }
+  from { opacity: 1; translate: 0 0;    scale: 1;    }
+  to   { opacity: 0; translate: 0 20px; scale: 0.96; }
 }
 
 /* ── Backdrop ───────────────────────────────────────────────── */
@@ -19,17 +20,19 @@
   inset: 0;
   background: rgba(0, 0, 0, 0);
   backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
   padding: 20px 16px;
-  transition: background 0.3s ease, backdrop-filter 0.3s ease;
+  transition: background 0.35s ease, backdrop-filter 0.35s ease, -webkit-backdrop-filter 0.35s ease;
 }
 
 .sdm-backdrop--visible {
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(6px);
+  background: color-mix(in oklch, #0f172a 70%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* ── Dialog panel ───────────────────────────────────────────── */
@@ -40,13 +43,28 @@
   max-width: 560px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4);
   font-family: 'Cairo', sans-serif;
-  animation: sdmSlideIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: sdmSlideIn 0.4s var(--ease-spring) both;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
 }
 
 .sdm-panel--out {
-  animation: sdmSlideOut 0.3s ease both;
+  animation: sdmSlideOut 0.25s ease both;
+}
+
+/* Modern @starting-style Progressive Enhancement */
+@starting-style {
+  .sdm-backdrop--visible {
+    background: rgba(0, 0, 0, 0);
+    backdrop-filter: blur(0px);
+  }
+  .sdm-panel {
+    opacity: 0;
+    scale: 0.94;
+    translate: 0 30px;
+  }
 }
 
 /* ── Cover area ─────────────────────────────────────────────── */
@@ -129,6 +147,22 @@
   direction: rtl;
 }
 
+.sdm-cover-badge--free {
+  background: linear-gradient(135deg, #10b981, #059669);
+  direction: rtl;
+}
+
+.sdm-cover-badge--premium {
+  background: linear-gradient(135deg, #f59e0b, #eab308);
+  color: #0f172a;
+  direction: rtl;
+}
+
+.sdm-cover-badge--owned {
+  background: linear-gradient(135deg, #0d9488, #0f766e);
+  direction: rtl;
+}
+
 /* ── Content area ───────────────────────────────────────────── */
 .sdm-content {
   padding: 16px 28px 28px;
@@ -162,6 +196,10 @@
 .sdm-chip--pages { background: #f0fdf4; color: #166534; }
 .sdm-chip--pdf   { background: #fee2e2; color: #991b1b; }
 
+[data-theme="dark"] .sdm-chip--age   { background: rgba(245, 158, 11, 0.18); color: #fde68a; }
+[data-theme="dark"] .sdm-chip--pages { background: rgba(16, 185, 129, 0.18); color: #a7f3d0; }
+[data-theme="dark"] .sdm-chip--pdf   { background: rgba(239, 68, 68, 0.18); color: #fecaca; }
+
 /* ── Description ────────────────────────────────────────────── */
 .sdm-description {
   color: var(--text-secondary);
@@ -172,24 +210,66 @@
   border-bottom: 1px solid var(--border-color);
 }
 
-/* ── Action: Single Read button ────────────────────────────── */
+/* ── Feedback message ───────────────────────────────────────── */
+.sdm-feedback {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sdm-feedback--success {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.sdm-feedback--error {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+[data-theme="dark"] .sdm-feedback--success {
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+[data-theme="dark"] .sdm-feedback--error {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+/* ── Actions Area ───────────────────────────────────────────── */
+.sdm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
 .sdm-btn-read-full {
   width: 100%;
-  padding: 15px;
+  padding: 14px 18px;
   background: linear-gradient(135deg, var(--primary-blue, #2563eb), #1d4ed8);
   color: #fff;
   border: none;
   border-radius: 16px;
   font-family: 'Cairo', sans-serif;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 900;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   box-shadow: 0 6px 24px rgba(37, 99, 235, 0.35);
   transition: transform 0.2s, box-shadow 0.2s;
+  text-decoration: none;
 }
 
 .sdm-btn-read-full:hover {
@@ -198,5 +278,92 @@
 }
 
 .sdm-btn-read-full__icon {
-  font-size: 1.4rem;
+  font-size: 1.3rem;
+}
+
+.sdm-btn-pdf {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 6px 24px rgba(16, 185, 129, 0.35);
+}
+
+.sdm-btn-pdf:hover {
+  box-shadow: 0 10px 30px rgba(16, 185, 129, 0.45);
+}
+
+.sdm-btn-premium {
+  width: 100%;
+  padding: 13px 16px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #0f172a;
+  border: none;
+  border-radius: 14px;
+  font-family: 'Cairo', sans-serif;
+  font-size: 0.96rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.35);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.sdm-btn-premium:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(245, 158, 11, 0.45);
+}
+
+.sdm-btn-secondary {
+  width: 100%;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 2px solid var(--border-color);
+  border-radius: 14px;
+  font-family: 'Cairo', sans-serif;
+  font-size: 0.94rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.sdm-btn-secondary:hover:not(:disabled) {
+  border-color: var(--primary-blue);
+  transform: translateY(-1px);
+}
+
+.sdm-btn-secondary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* ── Guest Login Gate Card inside Modal ─────────────────────── */
+.sdm-login-gate {
+  background: var(--bg-secondary);
+  border: 2px dashed var(--border-color);
+  border-radius: 20px;
+  padding: 20px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.sdm-login-gate__icon {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+
+.sdm-login-gate__text {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.7;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.sdm-login-gate__btns {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
 }

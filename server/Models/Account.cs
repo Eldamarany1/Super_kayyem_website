@@ -53,6 +53,18 @@ namespace SuperKayyem.Models
             set => _purchasedStories = value ?? [];
         }
 
+        // Subscription fields for SuperKayyem Plus (سوبر قيم بلس)
+        public string SubscriptionTier { get; set; } = "Free"; // "Free" or "Premium"
+        public DateTime? SubscriptionStartedAt { get; set; }
+        public DateTime? SubscriptionExpiresAt { get; set; }
+        public decimal SubscriptionPricePaid { get; set; } = 0;
+
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public bool IsPremiumActive =>
+            string.Equals(SubscriptionTier, "Premium", StringComparison.OrdinalIgnoreCase)
+            && SubscriptionExpiresAt.HasValue
+            && SubscriptionExpiresAt.Value > DateTime.UtcNow;
+
         // List of the customer's children — each child is of type Child (defined below)
         // = []: Initializes an empty list to prevent NullReferenceException
         public List<Child> Children { get; set; } = [];

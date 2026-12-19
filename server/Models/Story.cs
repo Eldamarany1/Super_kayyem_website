@@ -42,6 +42,9 @@ public class Story
 
     public decimal Price { get; set; }
 
+    [Display(Name = "قصة مجانية")]
+    public bool IsFree { get; set; } = false;
+
     // Rating is nullable: calculated as average from user reviews; null/dash when no reviews yet
     public double? Rating { get; set; }
 

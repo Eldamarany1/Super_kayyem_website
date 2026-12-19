@@ -162,6 +162,10 @@ public class StoriesController : Controller
         story.Pages ??= [];
         story.CreatedAt = DateTime.UtcNow;
         story.Rating = null;
+        if (story.IsFree)
+        {
+            story.Price = 0m;
+        }
 
         if (imageFile != null && imageFile.Length > 0)
         {
@@ -221,7 +225,8 @@ public class StoriesController : Controller
         existing.Category = story.Category;
         existing.TargetAge = story.TargetAge;
         existing.Description = story.Description;
-        existing.Price = story.Price;
+        existing.IsFree = story.IsFree;
+        existing.Price = story.IsFree ? 0m : story.Price;
         existing.PageCount = story.PageCount;
 
         if (imageFile != null && imageFile.Length > 0)
@@ -537,6 +542,12 @@ public class StoriesController : Controller
             ModelState.AddModelError("ContentMode", "طريقة إدخال غير صالحة.");
         }
 
+        if (story.IsFree)
+        {
+            story.Price = 0m;
+            ModelState.Remove(nameof(story.Price));
+        }
+
         if (ModelState.ContainsKey(nameof(story.CoverImage)))
         {
             ModelState.Remove(nameof(story.CoverImage));
@@ -704,13 +715,19 @@ public class StoriesController : Controller
         }
 
         contentMode = contentMode?.Trim().ToLowerInvariant() ?? "";
+
         if (string.IsNullOrWhiteSpace(contentMode))
         {
-            // Default based on existing data if not sent
-            contentMode = !string.IsNullOrWhiteSpace(existing.PdfUrl) ? "pdf" : "editor";
+            // Keep existing story content untouched when no content mode change is requested on Edit
+            ModelState.Remove("PdfFile");
+            ModelState.Remove(nameof(story.PdfUrl));
+            ModelState.Remove(nameof(story.Pages));
+            foreach (var key in ModelState.Keys.Where(k => k.StartsWith("Pages")).ToList())
+            {
+                ModelState.Remove(key);
+            }
         }
-
-        if (contentMode == "pdf")
+        else if (contentMode == "pdf")
         {
             ModelState.Remove(nameof(story.Pages));
             foreach (var key in ModelState.Keys.Where(k => k.StartsWith("Pages")).ToList())
@@ -765,6 +782,12 @@ public class StoriesController : Controller
             }
         }
 
+        if (story.IsFree)
+        {
+            story.Price = 0m;
+            ModelState.Remove(nameof(story.Price));
+        }
+
         if (ModelState.ContainsKey(nameof(story.CoverImage)))
         {
             ModelState.Remove(nameof(story.CoverImage));
@@ -772,6 +795,14 @@ public class StoriesController : Controller
 
         if (!ModelState.IsValid)
         {
+            if (string.IsNullOrWhiteSpace(story.PdfUrl))
+            {
+                story.PdfUrl = existing.PdfUrl;
+            }
+            if ((story.Pages == null || story.Pages.Count == 0) && existing.Pages != null && existing.Pages.Count > 0)
+            {
+                story.Pages = existing.Pages;
+            }
             ViewBag.ContentMode = contentMode;
             return View(story);
         }
@@ -783,7 +814,8 @@ public class StoriesController : Controller
         existing.Category = story.Category;
         existing.TargetAge = story.TargetAge;
         existing.Description = story.Description;
-        existing.Price = story.Price;
+        existing.IsFree = story.IsFree;
+        existing.Price = story.IsFree ? 0m : story.Price;
 
         // Cover image
         if (imageFile != null && imageFile.Length > 0)

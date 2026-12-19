@@ -73,6 +73,7 @@ export function ParentArticlesSection() {
                 <Link
                   key={article.id}
                   to={`/articles/${article.id}`}
+                  viewTransition
                   className="article-card"
                   aria-label={article.title}
                 >
@@ -111,7 +112,7 @@ export function ParentArticlesSection() {
         )}
 
         <div className="parent-articles-cta">
-          <Link to="/articles" className="btn-explore-all">
+          <Link to="/articles" viewTransition className="btn-explore-all">
             استكشف جميع المقالات <span>←</span>
           </Link>
         </div>

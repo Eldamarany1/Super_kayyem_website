@@ -29,6 +29,7 @@ public class SuperKayyemDbContext : DbContext
         modelBuilder.Entity<Account>(entity =>
         {
             entity.ToCollection("Accounts");
+            entity.Property(a => a.SubscriptionTier).IsRequired(false);
             entity.OwnsMany(a => a.Children, child =>
             {
                 child.Property(c => c.Interests).IsRequired(false);

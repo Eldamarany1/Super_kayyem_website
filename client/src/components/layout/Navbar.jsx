@@ -1,7 +1,6 @@
 // ============================================================
 //  Navbar.jsx — Clean Responsive Navigation Bar
-//  Routes: Home (/), Library (/library)
-//  Zero cart, zero auth, zero admin links.
+//  Routes: Home (/), Library (/library), Articles (/articles), Plans (/plans)
 // ============================================================
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -17,7 +16,7 @@ export function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef(null);
 
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isPremiumActive, logout } = useAuth();
 
   const closeMenu = () => {
     setMenuOpen(false);
@@ -49,7 +48,7 @@ export function Navbar() {
       <nav aria-label="التنقل الرئيسي">
         <div className="container nav-container">
           {/* Brand Logo */}
-          <Link to="/" className="logo" onClick={closeMenu} aria-label="الصفحة الرئيسية لسوبر قيم">
+          <Link to="/" viewTransition className="logo" onClick={closeMenu} aria-label="الصفحة الرئيسية لسوبر قيم">
             سوبر <span>قيم</span>
           </Link>
 
@@ -58,6 +57,7 @@ export function Navbar() {
             <li>
               <Link
                 to="/"
+                viewTransition
                 className={currentPath === '/' ? 'active' : ''}
                 onClick={closeMenu}
               >
@@ -67,6 +67,7 @@ export function Navbar() {
             <li>
               <Link
                 to="/library"
+                viewTransition
                 className={currentPath === '/library' ? 'active' : ''}
                 onClick={closeMenu}
               >
@@ -76,6 +77,7 @@ export function Navbar() {
             <li>
               <Link
                 to="/articles"
+                viewTransition
                 className={currentPath.startsWith('/articles') ? 'active' : ''}
                 onClick={closeMenu}
               >
@@ -83,8 +85,31 @@ export function Navbar() {
               </Link>
             </li>
 
-            {/* Mobile Auth Section */}
+            {/* Mobile Subscription CTA & Auth Section */}
             <li className="nav-auth-mobile">
+              {isPremiumActive ? (
+                <Link
+                  to="/plans"
+                  viewTransition
+                  className="nav-plus-badge nav-plus-badge--mobile"
+                  onClick={closeMenu}
+                  aria-label="أنت مشترك في باقة سوبر قيم بلس"
+                >
+                  <span className="nav-plus-badge__icon" aria-hidden="true">👑</span>
+                  <span>مشترك بلس</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/plans"
+                  viewTransition
+                  className="nav-subscribe-cta nav-subscribe-cta--mobile"
+                  onClick={closeMenu}
+                >
+                  <span className="nav-subscribe-cta__icon" aria-hidden="true">✨</span>
+                  <span>اشترك واحصل على المزايا الكاملة</span>
+                </Link>
+              )}
+
               {isAuthenticated ? (
                 <div className="mobile-user-box">
                   <div className="d-flex align-items-center gap-2 mb-2">
@@ -97,8 +122,11 @@ export function Navbar() {
                     )}
                     <span className="fw-bold">{displayName}</span>
                   </div>
-                  <Link to="/profile" className="btn btn-outline-primary w-100 mb-2" onClick={closeMenu}>
+                  <Link to="/profile" viewTransition className="btn btn-outline-primary w-100 mb-2" onClick={closeMenu}>
                     الملف الشخصي
+                  </Link>
+                  <Link to="/plans" viewTransition className="btn btn-outline-secondary w-100 mb-2" onClick={closeMenu}>
+                    إدارة الاشتراك والباقات
                   </Link>
                   <button type="button" className="btn btn-outline-danger w-100 mb-2" onClick={handleLogout}>
                     تسجيل الخروج
@@ -107,10 +135,10 @@ export function Navbar() {
                 </div>
               ) : (
                 <>
-                  <Link to="/login" className="btn btn-sec nav-auth-btn-mobile" onClick={closeMenu}>
+                  <Link to="/login" viewTransition className="btn btn-sec nav-auth-btn-mobile" onClick={closeMenu}>
                     تسجيل الدخول
                   </Link>
-                  <Link to="/signup" className="btn btn-primary nav-auth-btn-mobile" onClick={closeMenu}>
+                  <Link to="/signup" viewTransition className="btn btn-primary nav-auth-btn-mobile" onClick={closeMenu}>
                     إنشاء حساب
                   </Link>
                   <ThemeToggle />
@@ -119,8 +147,31 @@ export function Navbar() {
             </li>
           </ul>
 
-          {/* Desktop Controls: Auth and Theme */}
+          {/* Desktop Controls: Subscription CTA, Auth and Theme */}
           <div className="nav-controls">
+            {isPremiumActive ? (
+              <Link
+                to="/plans"
+                viewTransition
+                className="nav-plus-badge"
+                onClick={closeMenu}
+                aria-label="إدارة اشتراك سوبر قيم بلس"
+              >
+                <span className="nav-plus-badge__icon" aria-hidden="true">👑</span>
+                <span>مشترك بلس</span>
+              </Link>
+            ) : (
+              <Link
+                to="/plans"
+                viewTransition
+                className="nav-subscribe-cta"
+                onClick={closeMenu}
+              >
+                <span className="nav-subscribe-cta__icon" aria-hidden="true">✨</span>
+                <span>اشترك واحصل على المزايا الكاملة</span>
+              </Link>
+            )}
+
             {isAuthenticated ? (
               <div className="nav-user-dropdown-container" ref={userMenuRef}>
                 <button
@@ -147,13 +198,16 @@ export function Navbar() {
                       <small className="text-secondary d-block">{user.email}</small>
                     </div>
                     <hr className="my-1" />
-                    <Link to="/profile" className="nav-dropdown-item" onClick={closeMenu}>
+                    <Link to="/plans" viewTransition className="nav-dropdown-item" onClick={closeMenu}>
+                      {isPremiumActive ? '👑 إدارة اشتراك بلس' : '✨ باقات سوبر قيم بلس'}
+                    </Link>
+                    <Link to="/profile" viewTransition className="nav-dropdown-item" onClick={closeMenu}>
                       ⚙️ الملف الشخصي
                     </Link>
-                    <Link to="/library" className="nav-dropdown-item" onClick={closeMenu}>
+                    <Link to="/library" viewTransition className="nav-dropdown-item" onClick={closeMenu}>
                       📚 مكتبة القصص
                     </Link>
-                    <Link to="/articles" className="nav-dropdown-item" onClick={closeMenu}>
+                    <Link to="/articles" viewTransition className="nav-dropdown-item" onClick={closeMenu}>
                       📝 مقالات الآباء
                     </Link>
                     <hr className="my-1" />
@@ -165,10 +219,10 @@ export function Navbar() {
               </div>
             ) : (
               <>
-                <Link to="/login" className="btn btn-sec nav-auth-btn" onClick={closeMenu}>
+                <Link to="/login" viewTransition className="btn btn-sec nav-auth-btn" onClick={closeMenu}>
                   تسجيل الدخول
                 </Link>
-                <Link to="/signup" className="btn btn-primary nav-auth-btn" onClick={closeMenu}>
+                <Link to="/signup" viewTransition className="btn btn-primary nav-auth-btn" onClick={closeMenu}>
                   إنشاء حساب
                 </Link>
               </>
@@ -177,16 +231,40 @@ export function Navbar() {
             <ThemeToggle />
           </div>
 
-          {/* Mobile Menu Toggle (Hamburger) */}
-          <button
-            type="button"
-            className={`hamburger ${menuOpen ? 'hamburger--open' : ''}`}
-            onClick={() => setMenuOpen(!menuOpen)}
-            aria-label={menuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
-            aria-expanded={menuOpen}
-          >
-            <span /><span /><span />
-          </button>
+          {/* Mobile Controls Preview: Compact badge + Hamburger */}
+          <div className="nav-mobile-actions">
+            {isPremiumActive ? (
+              <Link
+                to="/plans"
+                viewTransition
+                className="nav-plus-badge nav-plus-badge--compact"
+                onClick={closeMenu}
+                aria-label="مشترك بلس"
+              >
+                <span className="nav-plus-badge__icon" aria-hidden="true">👑</span>
+                <span>بلس</span>
+              </Link>
+            ) : (
+              <Link
+                to="/plans"
+                viewTransition
+                className="nav-subscribe-cta nav-subscribe-cta--compact"
+                onClick={closeMenu}
+              >
+                <span>اشترك بلس</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              className={`hamburger ${menuOpen ? 'hamburger--open' : ''}`}
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-label={menuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
+              aria-expanded={menuOpen}
+            >
+              <span /><span /><span />
+            </button>
+          </div>
         </div>
 
         {menuOpen && (
