@@ -84,10 +84,16 @@ namespace SuperKayyem.Controllers
                 .AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
 
-            if (adminUser == null || !PasswordHasherHelper.VerifyPassword(model.Password, adminUser.Password))
+            // Always execute a full 310,000-iteration PBKDF2 check (using DummyHash when the user
+            // does not exist or lacks a valid hash) to prevent user-enumeration timing leaks.
+            bool passwordValid = adminUser != null && PasswordHasherHelper.IsHashed(adminUser.Password)
+                ? PasswordHasherHelper.VerifyPassword(model.Password, adminUser.Password)
+                : PasswordHasherHelper.VerifyDummy(model.Password);
+
+            if (adminUser == null || !passwordValid)
             {
                 _logger.LogWarning("Failed admin login attempt for email '{Email}'.", normalizedEmail);
-                ViewData["ErrorMessage"] = "البريد الإلكتروني أو كلمة المرور غير صحيحة، أو الحساب غير مسجل.";
+                ViewData["ErrorMessage"] = "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
                 return View(model);
             }
 

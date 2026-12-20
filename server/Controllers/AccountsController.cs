@@ -166,7 +166,13 @@ public class AccountsController : ControllerBase
         var account = await _context.Accounts.FirstOrDefaultAsync(
             a => a.Email.ToLower() == normalizedEmail, ct);
 
-        if (account == null || !PasswordHasherHelper.VerifyPassword(loginDto.Password, account.Password))
+        // Always execute a full 310,000-iteration PBKDF2 check (using DummyHash when the account
+        // does not exist, is deleted, or lacks a valid hash) to prevent user-enumeration timing leaks.
+        bool passwordValid = account != null && !account.IsDeleted && PasswordHasherHelper.IsHashed(account.Password)
+            ? PasswordHasherHelper.VerifyPassword(loginDto.Password, account.Password)
+            : PasswordHasherHelper.VerifyDummy(loginDto.Password);
+
+        if (account == null || account.IsDeleted || !passwordValid)
         {
             _logger.LogWarning("Failed customer login attempt for email '{Email}'.", normalizedEmail);
             return Unauthorized(new { error = "البريد الإلكتروني أو كلمة المرور غير صحيحة" });
