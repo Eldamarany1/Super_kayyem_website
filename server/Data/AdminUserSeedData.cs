@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 
 namespace SuperKayyem.Data
 {
@@ -31,7 +32,7 @@ namespace SuperKayyem.Data
                     Id = nextId,
                     FullName = SuperAdminDisplayName,
                     Email = SuperAdminEmail.Trim(),
-                    Password = SuperAdminPassword,
+                    Password = PasswordHasherHelper.HashPassword(SuperAdminPassword),
                     Role = "SuperAdmin",
                     Status = "Approved",
                     RequestedAt = DateTime.UtcNow,
@@ -57,9 +58,11 @@ namespace SuperKayyem.Data
                     modified = true;
                 }
 
-                if (existingLeader.Password != SuperAdminPassword)
+                // Automatically migrate plaintext passwords or synchronize changed SuperAdmin password
+                if (!PasswordHasherHelper.IsHashed(existingLeader.Password) ||
+                    !PasswordHasherHelper.VerifyPassword(SuperAdminPassword, existingLeader.Password))
                 {
-                    existingLeader.Password = SuperAdminPassword;
+                    existingLeader.Password = PasswordHasherHelper.HashPassword(SuperAdminPassword);
                     modified = true;
                 }
 
@@ -74,6 +77,42 @@ namespace SuperKayyem.Data
                     await context.SaveChangesAsync(ct);
                 }
             }
+        }
+
+        /// <summary>
+        /// Migrates all existing plaintext passwords in both admin_users and Accounts collections
+        /// to PBKDF2-HMAC-SHA256 hashes. Returns the total number of migrated documents.
+        /// </summary>
+        public static async Task<int> MigratePlaintextPasswordsAsync(SuperKayyemDbContext context, CancellationToken ct = default)
+        {
+            int migratedCount = 0;
+
+            var adminUsers = await context.AdminUsers.ToListAsync(ct);
+            foreach (var admin in adminUsers)
+            {
+                if (!string.IsNullOrEmpty(admin.Password) && !PasswordHasherHelper.IsHashed(admin.Password))
+                {
+                    admin.Password = PasswordHasherHelper.HashPassword(admin.Password);
+                    migratedCount++;
+                }
+            }
+
+            var accounts = await context.Accounts.ToListAsync(ct);
+            foreach (var account in accounts)
+            {
+                if (!string.IsNullOrEmpty(account.Password) && !PasswordHasherHelper.IsHashed(account.Password))
+                {
+                    account.Password = PasswordHasherHelper.HashPassword(account.Password);
+                    migratedCount++;
+                }
+            }
+
+            if (migratedCount > 0)
+            {
+                await context.SaveChangesAsync(ct);
+            }
+
+            return migratedCount;
         }
     }
 }

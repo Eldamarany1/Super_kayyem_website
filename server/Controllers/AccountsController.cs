@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 using Account = SuperKayyem.Models.Account;
 
 /// <summary>
@@ -117,7 +118,7 @@ public class AccountsController : ControllerBase
             FirstName = firstName.Trim(),
             LastName = lastName.Trim(),
             Email = normalizedEmail,
-            Password = password,
+            Password = PasswordHasherHelper.HashPassword(password),
             DateOfBirth = dateOfBirth ?? DateTime.UtcNow.AddYears(-30),
             Gender = string.IsNullOrWhiteSpace(gender) ? "ذكر" : gender.Trim(),
             ProfilePictureUrl = finalProfilePictureUrl,
@@ -163,10 +164,11 @@ public class AccountsController : ControllerBase
         }
 
         var account = await _context.Accounts.FirstOrDefaultAsync(
-            a => a.Email.ToLower() == normalizedEmail && a.Password == loginDto.Password, ct);
+            a => a.Email.ToLower() == normalizedEmail, ct);
 
-        if (account == null)
+        if (account == null || !PasswordHasherHelper.VerifyPassword(loginDto.Password, account.Password))
         {
+            _logger.LogWarning("Failed customer login attempt for email '{Email}'.", normalizedEmail);
             return Unauthorized(new { error = "البريد الإلكتروني أو كلمة المرور غير صحيحة" });
         }
 

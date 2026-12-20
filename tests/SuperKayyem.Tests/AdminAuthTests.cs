@@ -17,6 +17,7 @@ using Moq;
 using SuperKayyem.Controllers;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 using SuperKayyem.ViewModels;
 using Xunit;
 
@@ -102,7 +103,9 @@ namespace SuperKayyem.Tests
             Assert.NotNull(leader);
             Assert.Equal("SuperAdmin", leader.Role);
             Assert.Equal("Approved", leader.Status);
-            Assert.Equal(AdminUserSeedData.SuperAdminPassword, leader.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(leader.Password));
+            Assert.NotEqual(AdminUserSeedData.SuperAdminPassword, leader.Password);
+            Assert.True(PasswordHasherHelper.VerifyPassword(AdminUserSeedData.SuperAdminPassword, leader.Password));
             Assert.Equal(1, leader.Id);
         }
 
@@ -155,6 +158,8 @@ namespace SuperKayyem.Tests
             Assert.Equal("مطور جديد", createdUser.FullName);
             Assert.Equal("Admin", createdUser.Role);
             Assert.Equal("Pending", createdUser.Status);
+            Assert.True(PasswordHasherHelper.IsHashed(createdUser.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("Password123!", createdUser.Password));
             Assert.NotNull(controller.TempData["SuccessRequestMessage"]);
         }
 
@@ -264,7 +269,7 @@ namespace SuperKayyem.Tests
                 Id = 2,
                 FullName = "عضو معلق",
                 Email = "pending@example.com",
-                Password = "Pass12345",
+                Password = PasswordHasherHelper.HashPassword("Pass12345"),
                 Role = "Admin",
                 Status = "Pending"
             });
@@ -297,7 +302,7 @@ namespace SuperKayyem.Tests
                 Id = 3,
                 FullName = "عضو مسحوب الصلاحية",
                 Email = "revoked@example.com",
-                Password = "Pass12345",
+                Password = PasswordHasherHelper.HashPassword("Pass12345"),
                 Role = "Admin",
                 Status = "Revoked"
             });
@@ -331,7 +336,7 @@ namespace SuperKayyem.Tests
                 Id = 4,
                 FullName = "عضو مرفوض",
                 Email = "rejected@example.com",
-                Password = "Pass12345",
+                Password = PasswordHasherHelper.HashPassword("Pass12345"),
                 Role = "Admin",
                 Status = "Rejected"
             });
@@ -768,9 +773,10 @@ namespace SuperKayyem.Tests
             // Act
             await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
 
-            // Assert - credentials synchronized to constants
+            // Assert - credentials synchronized and hashed
             var refreshed = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail);
-            Assert.Equal(AdminUserSeedData.SuperAdminPassword, refreshed.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(refreshed.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword(AdminUserSeedData.SuperAdminPassword, refreshed.Password));
             Assert.Equal(AdminUserSeedData.SuperAdminDisplayName, refreshed.FullName);
         }
 
@@ -1145,7 +1151,8 @@ namespace SuperKayyem.Tests
             Assert.Equal(nameof(AdminAuthController.TeamRequests), redirectResult.ActionName);
 
             var updatedUser = await context.AdminUsers.FirstAsync(u => u.Id == 30);
-            Assert.Equal("BrandNewPassword123", updatedUser.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(updatedUser.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("BrandNewPassword123", updatedUser.Password));
             Assert.NotNull(controller.TempData["SuccessMessage"]);
         }
 
@@ -1181,7 +1188,7 @@ namespace SuperKayyem.Tests
             var viewResult = Assert.IsType<ViewResult>(getProfileResult);
             var profileModel = Assert.IsType<AdminProfileViewModel>(viewResult.Model);
             Assert.Equal(55, profileModel.Id);
-            Assert.Equal("OldPassword2", profileModel.Password);
+            Assert.Null(profileModel.Password);
 
             // 2. POST Profile with new password and updated name
             var updateModel = new AdminProfileViewModel
@@ -1198,7 +1205,8 @@ namespace SuperKayyem.Tests
 
             var userInDb = await context.AdminUsers.FirstAsync(u => u.Id == 55);
             Assert.Equal("مشرف عادي محدث", userInDb.FullName);
-            Assert.Equal("SuperSecureNewPassword456", userInDb.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(userInDb.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("SuperSecureNewPassword456", userInDb.Password));
         }
 
         [Fact]
@@ -1241,7 +1249,8 @@ namespace SuperKayyem.Tests
             Assert.Equal(nameof(AccountController.AccountList), redirectResult.ActionName);
 
             var accountInDb = await context.Accounts.FirstAsync(a => a.Id == 77);
-            Assert.Equal("NewUpdatedPassword888", accountInDb.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(accountInDb.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("NewUpdatedPassword888", accountInDb.Password));
         }
 
         [Fact]
@@ -1339,7 +1348,8 @@ namespace SuperKayyem.Tests
             var userInDb = await context.AdminUsers.FirstAsync(u => u.Id == 60);
             Assert.Equal("fixed@example.com", userInDb.Email);
             Assert.Equal("مشرف منتظم جديد", userInDb.FullName);
-            Assert.Equal("NewPass123", userInDb.Password);
+            Assert.True(PasswordHasherHelper.IsHashed(userInDb.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("NewPass123", userInDb.Password));
         }
 
         [Fact]
@@ -1655,6 +1665,203 @@ namespace SuperKayyem.Tests
             Assert.NotNull(model.Analytics);
             Assert.NotNull(model.Analytics.ChildrenInterestsChart);
             Assert.NotNull(model.Analytics.MonthlySalesChart);
+        }
+
+        [Fact]
+        public void PasswordHasherHelper_HashPassword_Should_Produce_Unique_Salts_For_Same_Password()
+        {
+            // Act
+            string hash1 = PasswordHasherHelper.HashPassword("StrongPass@2026");
+            string hash2 = PasswordHasherHelper.HashPassword("StrongPass@2026");
+
+            // Assert
+            Assert.True(PasswordHasherHelper.IsHashed(hash1));
+            Assert.True(PasswordHasherHelper.IsHashed(hash2));
+            Assert.StartsWith("PBKDF2$310000$", hash1);
+            Assert.StartsWith("PBKDF2$310000$", hash2);
+            Assert.NotEqual(hash1, hash2);
+
+            var parts1 = hash1.Split('$');
+            var parts2 = hash2.Split('$');
+            Assert.Equal(4, parts1.Length);
+            Assert.Equal(4, parts2.Length);
+            Assert.NotEqual(parts1[2], parts2[2]); // unique salt
+            Assert.Equal(16, Convert.FromBase64String(parts1[2]).Length);
+            Assert.Equal(32, Convert.FromBase64String(parts1[3]).Length);
+        }
+
+        [Fact]
+        public void PasswordHasherHelper_VerifyPassword_Should_Return_True_For_Valid_And_False_For_Invalid()
+        {
+            // Arrange
+            string rawPassword = "CorrectHorseBatteryStaple!";
+            string storedHash = PasswordHasherHelper.HashPassword(rawPassword);
+
+            // Assert
+            Assert.True(PasswordHasherHelper.VerifyPassword(rawPassword, storedHash));
+            Assert.False(PasswordHasherHelper.VerifyPassword("WrongPassword!", storedHash));
+            Assert.False(PasswordHasherHelper.VerifyPassword(rawPassword, rawPassword)); // plaintext never matches
+            Assert.False(PasswordHasherHelper.VerifyPassword("", storedHash));
+            Assert.False(PasswordHasherHelper.VerifyPassword(rawPassword, "PBKDF2$invalid$salt$hash"));
+            Assert.False(PasswordHasherHelper.VerifyPassword(rawPassword, null));
+        }
+
+        [Fact]
+        public async Task AdminAuth_Login_Should_Work_EndToEnd_With_Hashed_Passwords()
+        {
+            // Arrange: Join team -> Approve -> Login
+            using var context = CreateInMemoryContext(nameof(AdminAuth_Login_Should_Work_EndToEnd_With_Hashed_Passwords));
+            var controller = new AdminAuthController(context);
+            SetupController(controller);
+
+            var joinModel = new JoinTeamViewModel
+            {
+                FullName = "أخصائي أمن سيبراني",
+                Email = "blueteam@superkayyem.com",
+                Password = "BlueTeamSecure#1",
+                ConfirmPassword = "BlueTeamSecure#1"
+            };
+
+            await controller.JoinTeam(joinModel);
+
+            var created = await context.AdminUsers.FirstAsync(u => u.Email == "blueteam@superkayyem.com");
+            Assert.True(PasswordHasherHelper.IsHashed(created.Password));
+            Assert.NotEqual("BlueTeamSecure#1", created.Password);
+
+            await controller.ApproveRequest(created.Id);
+
+            // Act 1: Login with wrong password fails
+            var wrongLogin = await controller.Login(new AdminLoginViewModel
+            {
+                Email = "blueteam@superkayyem.com",
+                Password = "WrongPassword#1"
+            });
+            Assert.IsType<ViewResult>(wrongLogin);
+            Assert.NotNull(controller.ViewData["ErrorMessage"]);
+
+            // Act 2: Login with correct password succeeds
+            var successLogin = await controller.Login(new AdminLoginViewModel
+            {
+                Email = "blueteam@superkayyem.com",
+                Password = "BlueTeamSecure#1"
+            });
+            var redirect = Assert.IsType<RedirectToActionResult>(successLogin);
+            Assert.Equal("Index", redirect.ActionName);
+            Assert.Equal("Admin", redirect.ControllerName);
+        }
+
+        [Fact]
+        public async Task Seeder_Should_Migrate_Plaintext_SuperAdmin_Password_To_Hashed()
+        {
+            // Arrange: simulate legacy plaintext SuperAdmin record in MongoDB
+            using var context = CreateInMemoryContext(nameof(Seeder_Should_Migrate_Plaintext_SuperAdmin_Password_To_Hashed));
+            context.AdminUsers.Add(new AdminUser
+            {
+                Id = 1,
+                FullName = AdminUserSeedData.SuperAdminDisplayName,
+                Email = AdminUserSeedData.SuperAdminEmail,
+                Password = AdminUserSeedData.SuperAdminPassword, // plaintext!
+                Role = "SuperAdmin",
+                Status = "Approved"
+            });
+            await context.SaveChangesAsync();
+
+            // Act
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+
+            // Assert
+            var migrated = await context.AdminUsers.FirstAsync(u => u.Id == 1);
+            Assert.True(PasswordHasherHelper.IsHashed(migrated.Password));
+            Assert.NotEqual(AdminUserSeedData.SuperAdminPassword, migrated.Password);
+            Assert.True(PasswordHasherHelper.VerifyPassword(AdminUserSeedData.SuperAdminPassword, migrated.Password));
+        }
+
+        [Fact]
+        public async Task AccountsController_Login_Should_Work_With_Hashed_Password_And_Reject_Wrong_Password()
+        {
+            // Arrange
+            using var context = CreateInMemoryContext(nameof(AccountsController_Login_Should_Work_With_Hashed_Password_And_Reject_Wrong_Password));
+            var cloudinary = new CloudinaryDotNet.Cloudinary(new CloudinaryDotNet.Account("test", "test", "test"));
+            var loggerMock = new Mock<Microsoft.Extensions.Logging.ILogger<AccountsController>>();
+            var controller = new AccountsController(context, loggerMock.Object, cloudinary);
+
+            var registerResult = await controller.Register(
+                firstName: "سالم",
+                lastName: "علي",
+                email: "salem@example.com",
+                password: "ParentPassword#99",
+                dateOfBirth: new DateTime(1990, 5, 1),
+                gender: "ذكر",
+                childrenJson: null,
+                avatarUrl: null,
+                avatarFile: null);
+            Assert.IsType<OkObjectResult>(registerResult);
+
+            var saved = await context.Accounts.FirstAsync(a => a.Email == "salem@example.com");
+            Assert.True(PasswordHasherHelper.IsHashed(saved.Password));
+
+            // Act 1: wrong password -> 401
+            var badLogin = await controller.Login(new LoginDto
+            {
+                Email = "salem@example.com",
+                Password = "WrongPassword#99"
+            });
+            Assert.IsType<UnauthorizedObjectResult>(badLogin);
+
+            // Act 2: right password -> 200
+            var okLogin = await controller.Login(new LoginDto
+            {
+                Email = "salem@example.com",
+                Password = "ParentPassword#99"
+            });
+            Assert.IsType<OkObjectResult>(okLogin);
+        }
+
+        [Fact]
+        public async Task MigratePlaintextPasswordsAsync_Should_Hash_All_Plaintext_AdminUsers_And_Accounts_And_Skip_Already_Hashed()
+        {
+            // Arrange
+            using var context = CreateInMemoryContext(nameof(MigratePlaintextPasswordsAsync_Should_Hash_All_Plaintext_AdminUsers_And_Accounts_And_Skip_Already_Hashed));
+            string existingAdminHash = PasswordHasherHelper.HashPassword("AlreadyHashedAdmin!");
+            string existingAccountHash = PasswordHasherHelper.HashPassword("AlreadyHashedParent!");
+
+            context.AdminUsers.AddRange(
+                new AdminUser { Id = 1, FullName = "Plain Admin", Email = "plain.admin@example.com", Password = "PlainAdminPassword1", Role = "Admin", Status = "Approved" },
+                new AdminUser { Id = 2, FullName = "Hashed Admin", Email = "hashed.admin@example.com", Password = existingAdminHash, Role = "Admin", Status = "Approved" },
+                new AdminUser { Id = 3, FullName = "Empty Admin", Email = "empty.admin@example.com", Password = "", Role = "Admin", Status = "Pending" }
+            );
+            context.Accounts.AddRange(
+                new Account { Id = 1, FirstName = "Plain", LastName = "Parent", Email = "plain.parent@example.com", Password = "PlainParentPassword1", Gender = "ذكر" },
+                new Account { Id = 2, FirstName = "Hashed", LastName = "Parent", Email = "hashed.parent@example.com", Password = existingAccountHash, Gender = "أنثى" },
+                new Account { Id = 3, FirstName = "Empty", LastName = "Parent", Email = "empty.parent@example.com", Password = "", Gender = "ذكر" }
+            );
+            await context.SaveChangesAsync();
+
+            // Act
+            int migratedCount = await AdminUserSeedData.MigratePlaintextPasswordsAsync(context);
+
+            // Assert
+            Assert.Equal(2, migratedCount);
+
+            var plainAdmin = await context.AdminUsers.FirstAsync(u => u.Id == 1);
+            Assert.True(PasswordHasherHelper.IsHashed(plainAdmin.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("PlainAdminPassword1", plainAdmin.Password));
+
+            var hashedAdmin = await context.AdminUsers.FirstAsync(u => u.Id == 2);
+            Assert.Equal(existingAdminHash, hashedAdmin.Password);
+
+            var emptyAdmin = await context.AdminUsers.FirstAsync(u => u.Id == 3);
+            Assert.Equal("", emptyAdmin.Password);
+
+            var plainParent = await context.Accounts.FirstAsync(a => a.Id == 1);
+            Assert.True(PasswordHasherHelper.IsHashed(plainParent.Password));
+            Assert.True(PasswordHasherHelper.VerifyPassword("PlainParentPassword1", plainParent.Password));
+
+            var hashedParent = await context.Accounts.FirstAsync(a => a.Id == 2);
+            Assert.Equal(existingAccountHash, hashedParent.Password);
+
+            var emptyParent = await context.Accounts.FirstAsync(a => a.Id == 3);
+            Assert.Equal("", emptyParent.Password);
         }
     }
 }

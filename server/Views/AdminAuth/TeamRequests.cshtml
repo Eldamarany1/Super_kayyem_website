@@ -68,11 +68,18 @@
                             <td class="fw-semibold">@req.FullName</td>
                             <td dir="ltr" class="text-end text-info">@req.Email</td>
                             <td>
-                                <span id="pass-pending-@req.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-2"
-                                        onclick="toggleAdminPassword('pass-pending-@req.Id', '@req.Password', this)">
-                                    عرض
-                                </button>
+                                @if (PasswordHasherHelper.IsHashed(req.Password))
+                                {
+                                    <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
+                                        مشفر (PBKDF2-SHA256)
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
+                                        غير مشفر (Plaintext)
+                                    </span>
+                                }
                             </td>
                             <td class="text-secondary small">@req.RequestedAt.ToString("yyyy-MM-dd hh:mm tt")</td>
                             <td class="text-center">
@@ -137,13 +144,18 @@
                             }
                         </td>
                         <td>
-                            <div class="d-inline-flex align-items-center gap-1">
-                                <span id="pass-approved-@user.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1"
-                                        onclick="toggleAdminPassword('pass-approved-@user.Id', '@user.Password', this)">
-                                    عرض
-                                </button>
-                            </div>
+                            @if (PasswordHasherHelper.IsHashed(user.Password))
+                            {
+                                <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
+                                    مشفر (PBKDF2-SHA256)
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
+                                    غير مشفر (Plaintext)
+                                </span>
+                            }
                         </td>
                         <td class="text-secondary small">
                             @(user.ReviewedAt?.ToString("yyyy-MM-dd hh:mm tt") ?? user.RequestedAt.ToString("yyyy-MM-dd hh:mm tt"))
@@ -217,11 +229,18 @@
                             <td dir="ltr" class="text-end text-info">@user.Email</td>
                             <td><span class="badge bg-secondary">@user.Role</span></td>
                             <td>
-                                <span id="pass-inactive-@user.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1"
-                                        onclick="toggleAdminPassword('pass-inactive-@user.Id', '@user.Password', this)">
-                                    عرض
-                                </button>
+                                @if (PasswordHasherHelper.IsHashed(user.Password))
+                                {
+                                    <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
+                                        مشفر (PBKDF2-SHA256)
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
+                                        غير مشفر (Plaintext)
+                                    </span>
+                                }
                             </td>
                             <td>
                                 @if (user.Status == "Revoked")
@@ -286,17 +305,6 @@
 </div>
 
 <script>
-    function toggleAdminPassword(elementId, realPassword, btn) {
-        var el = document.getElementById(elementId);
-        if (el.textContent === '••••••••') {
-            el.textContent = realPassword;
-            btn.textContent = 'إخفاء';
-        } else {
-            el.textContent = '••••••••';
-            btn.textContent = 'عرض';
-        }
-    }
-
     function toggleInputVisibility(inputId, btn) {
         var input = document.getElementById(inputId);
         if (input.type === 'password') {

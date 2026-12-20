@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using SuperKayyem.Data;
 using SuperKayyem.Models;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,10 +19,16 @@ builder.Services.AddControllersWithViews()
     });
 
 // Register Cloudinary as a singleton via DI
-var cloudinaryAccount = new CloudinaryDotNet.Account(
-    builder.Configuration["Cloudinary:CloudName"],
-    builder.Configuration["Cloudinary:ApiKey"],
-    builder.Configuration["Cloudinary:ApiSecret"]);
+var cloudName = builder.Configuration["Cloudinary:CloudName"];
+var apiKey = builder.Configuration["Cloudinary:ApiKey"];
+var apiSecret = builder.Configuration["Cloudinary:ApiSecret"];
+var isCloudinaryConfigured = !string.IsNullOrWhiteSpace(cloudName) &&
+                             !string.IsNullOrWhiteSpace(apiKey) &&
+                             !string.IsNullOrWhiteSpace(apiSecret);
+
+var cloudinaryAccount = isCloudinaryConfigured
+    ? new CloudinaryDotNet.Account(cloudName, apiKey, apiSecret)
+    : new CloudinaryDotNet.Account("unconfigured", "unconfigured", "unconfigured");
 builder.Services.AddSingleton(new Cloudinary(cloudinaryAccount));
 
 // Bind MongoDBSettings from configuration
@@ -119,6 +126,11 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+if (!isCloudinaryConfigured)
+{
+    app.Logger.LogWarning("Cloudinary is not configured (missing Cloudinary:CloudName, ApiKey, or ApiSecret in appsettings.json). Media upload features will not work until configured.");
+}
+
 // Idempotent backfill for existing MongoDB documents created before IsFree / Subscription fields were added.
 // MongoDB.EntityFrameworkCore throws InvalidOperationException when required non-nullable elements are missing.
 if (!string.IsNullOrWhiteSpace(mongoSettings?.AtlasURI))
@@ -150,6 +162,23 @@ if (!string.IsNullOrWhiteSpace(mongoSettings?.AtlasURI))
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "Skipped MongoDB schema backfill for IsFree/Subscription fields on startup.");
+    }
+
+    // Seed SuperAdmin and migrate any remaining plaintext passwords in admin_users & Accounts to PBKDF2-HMAC-SHA256.
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<SuperKayyemDbContext>();
+        await AdminUserSeedData.EnsureSuperAdminSeededAsync(dbContext);
+        var migratedCount = await AdminUserSeedData.MigratePlaintextPasswordsAsync(dbContext);
+        if (migratedCount > 0)
+        {
+            app.Logger.LogInformation("Migrated {Count} plaintext password(s) to PBKDF2-HMAC-SHA256 hashes on startup.", migratedCount);
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Skipped PBKDF2 password migration on startup.");
     }
 }
 

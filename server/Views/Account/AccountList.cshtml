@@ -118,13 +118,18 @@
 
                                 <!-- Password -->
                                 <td class="py-3 px-3">
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span id="cust-pass-@account.Id" class="font-monospace text-light">••••••••</span>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                                onclick="toggleCustPass('cust-pass-@account.Id', '@account.Password', this)">
-                                            عرض
-                                        </button>
-                                    </div>
+                                    @if (PasswordHasherHelper.IsHashed(account.Password))
+                                    {
+                                        <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
+                                            مشفر (PBKDF2-SHA256)
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
+                                            غير مشفر (Plaintext)
+                                        </span>
+                                    }
                                 </td>
 
                                 <!-- Gender -->
@@ -274,16 +279,3 @@
         </div>
     </div>
 </div>
-
-<script>
-    function toggleCustPass(elId, pass, btn) {
-        var el = document.getElementById(elId);
-        if (el.textContent === '••••••••') {
-            el.textContent = pass;
-            btn.textContent = 'إخفاء';
-        } else {
-            el.textContent = '••••••••';
-            btn.textContent = 'عرض';
-        }
-    }
-</script>
