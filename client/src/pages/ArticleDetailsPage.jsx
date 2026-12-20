@@ -4,7 +4,7 @@
 // ============================================================
 
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { ARTICLES as fallbackArticles } from '../data/articles';
 import { STORIES as fallbackStories } from '../data/stories';
 import { stripHtml, formatArabicDate } from '../utils/articleUtils';
@@ -12,7 +12,6 @@ import '../styles/Articles.css';
 
 export function ArticleDetailsPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
 
   const [article, setArticle] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -112,13 +111,13 @@ export function ArticleDetailsPage() {
           <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>⚠️</div>
           <h2>المقال غير موجود أو تم حذفه</h2>
           <p className="text-secondary mt-2">عذراً، لم نتمكن من العثور على المقال المطلوب.</p>
-          <button
-            type="button"
+          <Link
+            to="/articles"
+            viewTransition
             className="btn btn-primary mt-3 px-4 py-2"
-            onClick={() => navigate('/articles')}
           >
             ← العودة لجميع المقالات
-          </button>
+          </Link>
         </div>
       </div>
     );
@@ -131,15 +130,15 @@ export function ArticleDetailsPage() {
       <div className="article-details-container">
         {/* Breadcrumbs */}
         <nav className="article-breadcrumbs" aria-label="مسار التصفح">
-          <Link to="/">الرئيسية</Link>
+          <Link to="/" viewTransition>الرئيسية</Link>
           <span>/</span>
-          <Link to="/articles">مقالات توعوية</Link>
+          <Link to="/articles" viewTransition>مقالات توعوية</Link>
           <span>/</span>
           <span className="text-truncate" style={{ maxWidth: '300px' }}>{article.title}</span>
         </nav>
 
         {/* Back Link */}
-        <Link to="/articles" className="article-back-link">
+        <Link to="/articles" viewTransition className="article-back-link">
           <span>←</span>
           <span>العودة لجميع المقالات</span>
         </Link>

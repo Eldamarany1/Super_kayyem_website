@@ -1,18 +1,21 @@
 // ============================================================
-//  StoryDetailsModal.jsx — Story details modal (display only)
-//  Presentation-only modal: Displays story details and "Read Story Now" button
-//  Zero cart / purchase buttons.
+//  StoryDetailsModal.jsx — Story details modal
+//  Enforces SuperKayyem Plus access control matrix
 // ============================================================
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import StarRating from './StarRating';
 import '../../styles/StoryDetailsModal.css';
 
 export function StoryDetailsModal({ story, onClose }) {
   const navigate = useNavigate();
+  const { isAuthenticated, isPremiumActive, purchasedStoryIds, purchaseStory } = useAuth();
   const [visible, setVisible] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [liveRating, setLiveRating] = useState(story?.rating);
+  const [purchasing, setPurchasing] = useState(false);
+  const [purchaseFeedback, setPurchaseFeedback] = useState({ type: '', text: '' });
 
   // Animate in
   useEffect(() => {
@@ -47,16 +50,85 @@ export function StoryDetailsModal({ story, onClose }) {
 
   if (!story) return null;
 
-  const handleRead = () => {
+  const isFree = story.isFree === true || story.IsFree === true;
+  const isPurchased =
+    story.id != null &&
+    Array.isArray(purchasedStoryIds) &&
+    purchasedStoryIds.some((pid) => String(pid) === String(story.id));
+  const isGuestLocked = !isAuthenticated && !isFree;
+  const hasFullAccess =
+    (isAuthenticated && isFree) ||
+    Boolean(isPremiumActive) ||
+    isPurchased;
+  const canBuyIndividually =
+    isAuthenticated && !isPremiumActive && !isFree && !isPurchased;
+
+  const storyPath = `/story/${story.id}`;
+  const encodedRedirect = encodeURIComponent(storyPath);
+
+  const navigateWithTransition = (to) => {
     handleClose();
-    navigate(`/story/${story.id}`);
+    if (document.startViewTransition) {
+      document.startViewTransition(() => {
+        navigate(to);
+      });
+    } else {
+      navigate(to);
+    }
   };
 
-  const price = parseFloat(story.price ?? 0).toFixed(2);
+  const handleRead = () => navigateWithTransition(storyPath);
+
+  const handlePurchase = async () => {
+    if (purchasing || !purchaseStory) return;
+    setPurchasing(true);
+    setPurchaseFeedback({ type: '', text: '' });
+    try {
+      const result = await purchaseStory(story);
+      if (result?.success) {
+        setPurchaseFeedback({
+          type: 'success',
+          text: result.message || 'تم شراء القصة بنجاح! أصبحت متاحة لك للأبد.',
+        });
+      } else {
+        setPurchaseFeedback({
+          type: 'error',
+          text: result?.error || 'تعذر إتمام عملية الشراء حالياً.',
+        });
+      }
+    } catch (err) {
+      setPurchaseFeedback({
+        type: 'error',
+        text: err?.message || 'حدث خطأ أثناء شراء القصة.',
+      });
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
+  const priceNum = parseFloat(story.price ?? 0);
+  const priceFormatted = Number.isFinite(priceNum)
+    ? priceNum % 1 === 0
+      ? String(priceNum)
+      : priceNum.toFixed(2)
+    : '0';
   const category = story.category || story.valueLearned || '';
   const cover = story.coverImage || story.coverImageUrl || story.CoverImage || story.CoverImageUrl || '';
   const pdf = story.pdfUrl || story.PdfUrl || '';
   const age = story.targetAge || story.targetAgeGroup;
+
+  let badgeText = `${priceFormatted} ج.م`;
+  let badgeClass = 'sdm-cover-badge sdm-cover-badge--price';
+  if (isFree) {
+    badgeText = 'مجانية';
+    badgeClass = 'sdm-cover-badge sdm-cover-badge--free';
+  } else if (isPremiumActive) {
+    badgeText = 'متاحة باشتراكك';
+    badgeClass = 'sdm-cover-badge sdm-cover-badge--premium';
+  } else if (isPurchased) {
+    badgeText = 'مملوكة لك للأبد';
+    badgeClass = 'sdm-cover-badge sdm-cover-badge--owned';
+  }
 
   return (
     <div
@@ -99,9 +171,9 @@ export function StoryDetailsModal({ story, onClose }) {
             ✕
           </button>
 
-          {/* Price badge in EGP */}
-          <div className="sdm-cover-badge sdm-cover-badge--price">
-            {price} EGP
+          {/* Price / Access Status badge */}
+          <div className={badgeClass}>
+            {badgeText}
           </div>
         </div>
 
@@ -147,33 +219,100 @@ export function StoryDetailsModal({ story, onClose }) {
             onRatingUpdated={(newRating) => setLiveRating(newRating)}
           />
 
-          {/* Action: Informational "Read Story Now" link & PDF link if available */}
-          <div className="sdm-actions" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button
-              type="button"
-              id="story-modal-read-btn"
-              onClick={handleRead}
-              className="sdm-btn-read-full"
+          {purchaseFeedback.text && (
+            <div
+              className={`sdm-feedback sdm-feedback--${purchaseFeedback.type}`}
+              role="status"
             >
-              <span className="sdm-btn-read-full__icon">📖</span>
-              اقرأ القصة الآن
-            </button>
+              {purchaseFeedback.text}
+            </div>
+          )}
 
-            {pdf && (
-              <a
-                href={pdf}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="sdm-btn-read-full sdm-btn-pdf"
-                style={{
-                  background: 'linear-gradient(135deg, #10b981, #059669)',
-                  textDecoration: 'none',
-                  boxShadow: '0 6px 24px rgba(16, 185, 129, 0.35)',
-                }}
-              >
-                <span className="sdm-btn-read-full__icon">📄</span>
-                تحميل / قراءة ملف PDF
-              </a>
+          {/* Access-Controlled Action Area */}
+          <div className="sdm-actions">
+            {isGuestLocked ? (
+              <div className="sdm-login-gate">
+                <div className="sdm-login-gate__icon">🔒</div>
+                <p className="sdm-login-gate__text">
+                  يرجى تسجيل الدخول أو إنشاء حساب مجاني لتتمكن من تصفح عينة القصة أو الاشتراك.
+                </p>
+                <div className="sdm-login-gate__btns">
+                  <button
+                    type="button"
+                    onClick={() => navigateWithTransition(`/login?redirect=${encodedRedirect}`)}
+                    className="sdm-btn-read-full"
+                  >
+                    تسجيل الدخول
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateWithTransition(`/signup?redirect=${encodedRedirect}`)}
+                    className="sdm-btn-secondary"
+                  >
+                    إنشاء حساب مجاني
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  id="story-modal-read-btn"
+                  onClick={handleRead}
+                  className="sdm-btn-read-full"
+                >
+                  <span className="sdm-btn-read-full__icon">📖</span>
+                  {hasFullAccess
+                    ? isFree && isAuthenticated
+                      ? 'اقرأ القصة كاملة مجاناً'
+                      : 'اقرأ القصة كاملة'
+                    : 'تصفح العينة المجانية (25%)'}
+                </button>
+
+                {!isAuthenticated && isFree && (
+                  <button
+                    type="button"
+                    onClick={() => navigateWithTransition(`/login?redirect=${encodedRedirect}`)}
+                    className="sdm-btn-secondary"
+                  >
+                    سجل دخولك مجاناً لقراءة القصة كاملة
+                  </button>
+                )}
+
+                {canBuyIndividually && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigateWithTransition('/plans')}
+                      className="sdm-btn-premium"
+                    >
+                      👑 اشترك في سوبر قيم بلس (149 ج.م/شهرياً) لفتح كل القصص
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePurchase}
+                      disabled={purchasing}
+                      className="sdm-btn-secondary"
+                    >
+                      {purchasing
+                        ? 'جاري إتمام الشراء...'
+                        : `شراء هذه القصة فقط (${priceFormatted} ج.م)`}
+                    </button>
+                  </>
+                )}
+
+                {hasFullAccess && pdf && (
+                  <a
+                    href={pdf}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="sdm-btn-read-full sdm-btn-pdf"
+                  >
+                    <span className="sdm-btn-read-full__icon">📄</span>
+                    تحميل / قراءة ملف PDF
+                  </a>
+                )}
+              </>
             )}
           </div>
         </div>

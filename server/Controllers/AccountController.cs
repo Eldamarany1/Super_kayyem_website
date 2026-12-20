@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore; // Required for ToListAsync, FirstOrDefaultAsync...
 using SuperKayyem.Data;              // Required for AccountSeedData
 using SuperKayyem.Models;            // Required for Account, Child, and SuperKayyemDbContext
+using SuperKayyem.Security;          // Required for PasswordHasherHelper
 using Account = SuperKayyem.Models.Account;
 
 /// <summary>
@@ -145,11 +146,11 @@ public class AccountController : Controller
         int nextId = anyAccounts ? (await _mongoDbContext.Accounts.MaxAsync(a => a.Id, ct)) + 1 : 1;
         model.Id = nextId;
 
-        // Set a default password if not provided
-        if (string.IsNullOrWhiteSpace(model.Password))
-        {
-            model.Password = "password123";
-        }
+        // Set a default password if not provided, then hash before saving
+        var rawPassword = string.IsNullOrWhiteSpace(model.Password)
+            ? "password123"
+            : model.Password.Trim();
+        model.Password = PasswordHasherHelper.HashPassword(rawPassword);
 
         // Initialize the children and owned stories lists if null
         model.Children ??= [];
@@ -204,14 +205,15 @@ public class AccountController : Controller
     [HttpGet]
     public async Task<IActionResult> Update(int id, CancellationToken ct = default)
     {
-        // Fetch the account to populate the edit form with current data
-        var account = await _mongoDbContext.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
+        // Fetch the account to populate the edit form with current data (do not expose stored password hash)
+        var account = await _mongoDbContext.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account == null)
         {
             _logger.LogWarning("Account with ID {AccountId} not found for edit.", id);
             return NotFound();
         }
 
+        account.Password = string.Empty;
         return View(account); // Opens Views/Account/Update.cshtml with account data
     }
 
@@ -250,10 +252,10 @@ public class AccountController : Controller
         existingAccount.DateOfBirth = model.DateOfBirth;
         existingAccount.Gender = model.Gender;
 
-        // Update password if provided
+        // Update password if a new one was provided (leave blank to keep existing hash)
         if (!string.IsNullOrWhiteSpace(model.Password))
         {
-            existingAccount.Password = model.Password.Trim();
+            existingAccount.Password = PasswordHasherHelper.HashPassword(model.Password.Trim());
         }
 
         // Upload new profile picture to Cloudinary if provided
@@ -272,6 +274,38 @@ public class AccountController : Controller
         else if (!string.IsNullOrWhiteSpace(model.ProfilePictureUrl))
         {
             existingAccount.ProfilePictureUrl = model.ProfilePictureUrl;
+        }
+
+        // Update subscription status (SuperKayyem Plus) while preserving PurchasedStories permanently
+        bool isSettingPremium = string.Equals(model.SubscriptionTier, "Premium", StringComparison.OrdinalIgnoreCase);
+        if (isSettingPremium)
+        {
+            bool wasAlreadyActive = existingAccount.IsPremiumActive;
+            existingAccount.SubscriptionTier = "Premium";
+
+            if (!wasAlreadyActive || !existingAccount.SubscriptionStartedAt.HasValue)
+            {
+                existingAccount.SubscriptionStartedAt = DateTime.UtcNow;
+            }
+
+            if (model.SubscriptionExpiresAt.HasValue)
+            {
+                var expiryUtc = model.SubscriptionExpiresAt.Value.TimeOfDay == TimeSpan.Zero
+                    ? model.SubscriptionExpiresAt.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59)
+                    : model.SubscriptionExpiresAt.Value;
+                existingAccount.SubscriptionExpiresAt = DateTime.SpecifyKind(expiryUtc, DateTimeKind.Utc);
+            }
+            else if (!existingAccount.SubscriptionExpiresAt.HasValue || existingAccount.SubscriptionExpiresAt.Value <= DateTime.UtcNow)
+            {
+                existingAccount.SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30);
+            }
+
+            existingAccount.SubscriptionPricePaid = model.SubscriptionPricePaid > 0 ? model.SubscriptionPricePaid : 149m;
+        }
+        else
+        {
+            existingAccount.SubscriptionTier = "Free";
+            existingAccount.SubscriptionExpiresAt = null;
         }
 
         // Update children list only if sent — prevents deleting the list if not provided

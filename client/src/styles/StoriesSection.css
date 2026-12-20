@@ -16,6 +16,7 @@
   font-weight: 800;
   margin-bottom: 0.8rem;
   color: var(--text-primary);
+  text-wrap: balance;
 }
 
 .stories-section__subtitle {
@@ -23,6 +24,7 @@
   color: var(--text-secondary);
   max-width: 500px;
   margin: 0 auto;
+  text-wrap: pretty;
 }
 
 .stories-section__grid {
@@ -47,12 +49,15 @@
   border-radius: var(--border-radius-full, 9999px);
   font-weight: 700;
   font-size: 1rem;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
-  transition: all 0.25s ease;
+  box-shadow: 0 4px 14px color-mix(in oklch, var(--primary-blue) 35%, transparent);
+  translate: 0 0;
+  scale: 1;
+  transition: translate 0.3s var(--ease-spring), scale 0.3s var(--ease-spring), background 0.2s ease, box-shadow 0.25s ease;
 }
 
 .stories-section__more-btn:hover {
   background: var(--primary-blue-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.4);
+  translate: 0 -2px;
+  scale: 1.02;
+  box-shadow: 0 10px 24px color-mix(in oklch, var(--primary-blue) 45%, transparent);
 }

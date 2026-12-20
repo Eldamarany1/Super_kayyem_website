@@ -7,6 +7,7 @@
 namespace SuperKayyem.Data;
 
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 
 /// <summary>
 /// Alias for AccountSeedData to provide direct access via AccountDataSample.Accounts
@@ -39,10 +40,14 @@ public static class AccountSeedData
                 FirstName = "أحمد",
                 LastName = "الشناوي",
                 Email = "ahmed.elshinawy@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1988, 5, 14),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Premium",
+                SubscriptionStartedAt = GetCurrentMonthDate(1, 9),
+                SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30),
+                SubscriptionPricePaid = 149m,
                 OwnedStoryIds = new List<int> { 1, 2, 3, 4 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {
@@ -64,10 +69,14 @@ public static class AccountSeedData
                 FirstName = "سارة",
                 LastName = "محمود",
                 Email = "sara.mahmoud@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1992, 11, 23),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Free",
+                SubscriptionStartedAt = null,
+                SubscriptionExpiresAt = null,
+                SubscriptionPricePaid = 0m,
                 OwnedStoryIds = new List<int> { 1, 2 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {
@@ -86,10 +95,14 @@ public static class AccountSeedData
                 FirstName = "كريم",
                 LastName = "عبد العزيز",
                 Email = "karim.abdelaziz@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1985, 3, 10),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Free",
+                SubscriptionStartedAt = null,
+                SubscriptionExpiresAt = null,
+                SubscriptionPricePaid = 0m,
                 OwnedStoryIds = new List<int> { 1, 3, 5 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {
@@ -111,10 +124,14 @@ public static class AccountSeedData
                 FirstName = "منى",
                 LastName = "النجار",
                 Email = "mona.elnaggar@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1995, 8, 19),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Free",
+                SubscriptionStartedAt = null,
+                SubscriptionExpiresAt = null,
+                SubscriptionPricePaid = 0m,
                 OwnedStoryIds = new List<int> { 2, 4, 6 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {
@@ -134,10 +151,14 @@ public static class AccountSeedData
                 FirstName = "طارق",
                 LastName = "السيد",
                 Email = "tarek.elsayed@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1990, 1, 5),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Premium",
+                SubscriptionStartedAt = GetCurrentMonthDate(10, 14),
+                SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30),
+                SubscriptionPricePaid = 149m,
                 OwnedStoryIds = new List<int> { 1, 2, 3, 4, 5, 6 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {
@@ -159,10 +180,14 @@ public static class AccountSeedData
                 FirstName = "ريهام",
                 LastName = "حسن",
                 Email = "reham.hassan@example.com",
-                Password = "password123",
+                Password = PasswordHasherHelper.HashPassword("password123"),
                 DateOfBirth = new DateTime(1993, 7, 30),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+                SubscriptionTier = "Free",
+                SubscriptionStartedAt = null,
+                SubscriptionExpiresAt = null,
+                SubscriptionPricePaid = 0m,
                 OwnedStoryIds = new List<int> { 1, 6 },
                 PurchasedStories = new List<StoryPurchaseRecord>
                 {

@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import '../styles/Auth.css';
+
+function getSafeRedirect(rawRedirect) {
+  if (!rawRedirect || typeof rawRedirect !== 'string') return '/';
+  const trimmed = rawRedirect.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '/';
+  }
+  return trimmed;
+}
 
 const PRESET_AVATARS = [
   'https://api.dicebear.com/7.x/adventurer/svg?seed=Felix',
@@ -14,6 +23,11 @@ const PRESET_AVATARS = [
 
 export function SignupPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams.get('redirect'));
+  const loginUrl = searchParams.get('redirect')
+    ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+    : '/login';
   const { login } = useAuth();
   const [step, setStep] = useState(1);
   
@@ -119,7 +133,13 @@ export function SignupPage() {
         login(data.account);
       }
 
-      navigate('/');
+      if (document.startViewTransition) {
+        document.startViewTransition(() => {
+          navigate(redirectTarget, { replace: true });
+        });
+      } else {
+        navigate(redirectTarget, { replace: true });
+      }
     } catch (err) {
       setErrorMessage(err.message || 'فشل الاتصال بالخادم');
     } finally {
@@ -236,7 +256,7 @@ export function SignupPage() {
               التالي (بيانات الأطفال) ←
             </button>
             <div className="auth-footer">
-              <p>لديك حساب بالفعل؟ <Link to="/login">تسجيل الدخول</Link></p>
+              <p>لديك حساب بالفعل؟ <Link to={loginUrl} viewTransition>تسجيل الدخول</Link></p>
             </div>
           </form>
         )}

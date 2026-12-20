@@ -1,8 +1,14 @@
 /* ============================================================
    Super Kayyem Admin Panel — Professional Dark Theme
+   Modern Web Standards (Cross-Document Transitions & Baseline)
    ============================================================ */
 
+@view-transition {
+  navigation: auto;
+}
+
 :root {
+  color-scheme: dark;
   --admin-bg: #0f172a;
   --admin-surface: #1e293b;
   --admin-surface-hover: #334155;
@@ -17,6 +23,12 @@
   --admin-text-muted: #94a3b8;
   --admin-sidebar-width: 260px;
   --admin-header-height: 64px;
+  --ease-spring: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 83.2%, 1);
+}
+
+html {
+  scrollbar-color: var(--admin-border) transparent;
+  scrollbar-width: thin;
 }
 
 * {
@@ -30,6 +42,19 @@ body {
   background: var(--admin-bg);
   color: var(--admin-text);
   min-height: 100vh;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  text-wrap: balance;
+}
+
+/* Accessibility: Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ---- Sidebar ---- */

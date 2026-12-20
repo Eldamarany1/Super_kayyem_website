@@ -55,7 +55,14 @@
                     </div>
                     <div class="col-sm-6 col-lg-3">
                         <label class="text-secondary small d-block">السعر</label>
-                        <span class="fw-bold text-warning fs-5">@Model.Price.ToString("F0") EGP</span>
+                        @if (Model.IsFree)
+                        {
+                            <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 fs-6 px-3 py-1">مجانية</span>
+                        }
+                        else
+                        {
+                            <span class="fw-bold text-warning fs-5">@Model.Price.ToString("F0") ج.م</span>
+                        }
                     </div>
                     <div class="col-sm-6 col-lg-3">
                         <label class="text-secondary small d-block">الرابط اللطيف (Slug)</label>

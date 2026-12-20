@@ -5,8 +5,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 using SuperKayyem.ViewModels;
 
 namespace SuperKayyem.Controllers
@@ -14,10 +17,17 @@ namespace SuperKayyem.Controllers
     public class AdminAuthController : Controller
     {
         private readonly SuperKayyemDbContext _context;
+        private readonly ILogger<AdminAuthController> _logger;
+        private readonly JwtRs256Helper _jwtHelper;
 
-        public AdminAuthController(SuperKayyemDbContext context)
+        public AdminAuthController(
+            SuperKayyemDbContext context,
+            ILogger<AdminAuthController>? logger = null,
+            JwtRs256Helper? jwtHelper = null)
         {
             _context = context;
+            _logger = logger ?? NullLogger<AdminAuthController>.Instance;
+            _jwtHelper = jwtHelper ?? new JwtRs256Helper();
         }
 
         // GET: /AdminAuth/Login
@@ -79,9 +89,16 @@ namespace SuperKayyem.Controllers
                 .AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
 
-            if (adminUser == null || adminUser.Password != model.Password)
+            // Always execute a full 310,000-iteration PBKDF2 check (using DummyHash when the user
+            // does not exist or lacks a valid hash) to prevent user-enumeration timing leaks.
+            bool passwordValid = adminUser != null && PasswordHasherHelper.IsHashed(adminUser.Password)
+                ? PasswordHasherHelper.VerifyPassword(model.Password, adminUser.Password)
+                : PasswordHasherHelper.VerifyDummy(model.Password);
+
+            if (adminUser == null || !passwordValid)
             {
-                ViewData["ErrorMessage"] = "البريد الإلكتروني أو كلمة المرور غير صحيحة، أو الحساب غير مسجل.";
+                _logger.LogWarning("Failed admin login attempt for email '{Email}'.", normalizedEmail);
+                ViewData["ErrorMessage"] = "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
                 return View(model);
             }
 
@@ -125,6 +142,16 @@ namespace SuperKayyem.Controllers
                 "AdminCookie",
                 principal,
                 new AuthenticationProperties { IsPersistent = true });
+
+            // Also issue a signed asymmetric RS256 JWT stored in a hardened HttpOnly/Secure/SameSite=Strict cookie
+            var jwtToken = _jwtHelper.GenerateToken(adminUser.Id.ToString(), adminUser.Email, adminUser.Role);
+            Response.Cookies.Append("AdminJwt", jwtToken, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Expires = DateTimeOffset.UtcNow.Add(JwtRs256Helper.DefaultLifetime)
+            });
 
             if (!string.IsNullOrWhiteSpace(returnUrl) && 
                 Url.IsLocalUrl(returnUrl) && 
@@ -205,7 +232,7 @@ namespace SuperKayyem.Controllers
                 Id = nextId,
                 FullName = model.FullName.Trim(),
                 Email = model.Email.Trim().ToLowerInvariant(),
-                Password = model.Password,
+                Password = PasswordHasherHelper.HashPassword(model.Password),
                 Role = "Admin",
                 Status = "Pending",
                 RequestedAt = DateTime.UtcNow
@@ -225,6 +252,12 @@ namespace SuperKayyem.Controllers
         public async Task<IActionResult> Logout()
         {
             await HttpContext.SignOutAsync("AdminCookie");
+            Response.Cookies.Delete("AdminJwt", new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict
+            });
             return RedirectToAction(nameof(Login));
         }
 
@@ -234,6 +267,12 @@ namespace SuperKayyem.Controllers
         public async Task<IActionResult> LogoutGet()
         {
             await HttpContext.SignOutAsync("AdminCookie");
+            Response.Cookies.Delete("AdminJwt", new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict
+            });
             return RedirectToAction(nameof(Login));
         }
 
@@ -382,7 +421,7 @@ namespace SuperKayyem.Controllers
                 return RedirectToAction(nameof(TeamRequests));
             }
 
-            user.Password = newPassword.Trim();
+            user.Password = PasswordHasherHelper.HashPassword(newPassword.Trim());
             await _context.SaveChangesAsync(ct);
 
             TempData["SuccessMessage"] = $"تم تحديث كلمة المرور للحساب ({user.FullName}) بنجاح.";
@@ -413,7 +452,7 @@ namespace SuperKayyem.Controllers
                 Email = user.Email,
                 Role = user.Role,
                 Status = user.Status,
-                Password = user.Password
+                Password = null
             };
 
             return View(model);
@@ -469,9 +508,10 @@ namespace SuperKayyem.Controllers
                     ModelState.AddModelError(nameof(model.Password), "كلمة المرور يجب ألا تقل عن 6 أحرف.");
                     model.Role = user.Role;
                     model.Status = user.Status;
+                    model.Password = null;
                     return View(model);
                 }
-                user.Password = model.Password.Trim();
+                user.Password = PasswordHasherHelper.HashPassword(model.Password.Trim());
             }
 
             await _context.SaveChangesAsync(ct);
@@ -491,7 +531,7 @@ namespace SuperKayyem.Controllers
             TempData["SuccessMessage"] = "تم تحديث بيانات الملف الشخصي بنجاح.";
             model.Role = user.Role;
             model.Status = user.Status;
-            model.Password = user.Password;
+            model.Password = null;
             return View(model);
         }
     }

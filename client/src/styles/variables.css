@@ -1,14 +1,21 @@
 /* ================================================================
    variables.css — Design Tokens & CSS Custom Properties
-   Super Kayyem
+   Super Kayyem (Modern Web Platform Standards)
    ================================================================ */
 
 :root {
-  /* Brand Colors */
+  /* Modern CSS Baseline Features */
+  color-scheme: light dark;
+  interpolate-size: allow-keywords;
+
+  /* Brand Colors in High-Gamut OKLCH + sRGB fallbacks */
   --primary-blue:         #2563eb;
+  --primary-blue-oklch:   oklch(54.6% 0.215 262.88);
   --primary-blue-hover:   #1d4ed8;
   --primary-yellow:       #fbbf24;
+  --primary-yellow-oklch: oklch(82.8% 0.165 84.4);
   --primary-yellow-hover: #f59e0b;
+  --accent-color:         var(--primary-blue);
 
   /* Aliases & Semantic Colors */
   --color-primary:        #2563eb;
@@ -18,18 +25,24 @@
   --color-accent:         #fbbf24;
   --yellow:               #fbbf24;
 
-  /* Light Theme Surfaces */
+  /* Light Theme Surfaces with color-mix helpers */
   --bg-primary:           #ffffff;
   --bg-color:             #ffffff;
   --bg-secondary:         #f0f7ff;
   --bg-card:              #ffffff;
   --card-bg:              #ffffff;
   --border-color:         #e2e8f0;
+  --focus-ring:           color-mix(in oklch, var(--primary-blue) 40%, transparent);
 
   /* Text Colors */
   --text-primary:         #1e293b;
   --text-secondary:       #64748b;
   --text-muted:           #94a3b8;
+
+  /* Standard Scrollbar Tokens (Baseline) */
+  --scrollbar-thumb:      #cbd5e1;
+  --scrollbar-track:      transparent;
+  --scrollbar-thumb-hover: #94a3b8;
 
   /* Shadows */
   --shadow-sm:            0 2px 4px rgba(0, 0, 0, 0.05);
@@ -48,13 +61,22 @@
   --border-radius-md:     14px;
   --border-radius-lg:     20px;
   --border-radius-full:   9999px;
+
+  /* Modern Spring Physics & Natural Easing Tokens (Chrome/Baseline linear() easing) */
+  --ease-spring:          linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 83.2%, 1);
+  --ease-bounce:          cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth:          cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
+
   /* Brand Colors in Dark Mode */
   --primary-blue:         #3b82f6;
+  --primary-blue-oklch:   oklch(62.3% 0.188 259.8);
   --primary-blue-hover:   #60a5fa;
   --primary-yellow:       #f59e0b;
+  --primary-yellow-oklch: oklch(75.5% 0.176 74.2);
   --primary-yellow-hover: #fbbf24;
 
   /* Aliases & Semantic Colors */
@@ -72,11 +94,17 @@
   --bg-card:              #1e293b;
   --card-bg:              #1e293b;
   --border-color:         #334155;
+  --focus-ring:           color-mix(in oklch, var(--primary-blue) 50%, transparent);
 
   /* Text Colors */
   --text-primary:         #f8fafc;
   --text-secondary:       #cbd5e1;
   --text-muted:           #64748b;
+
+  /* Standard Scrollbar Tokens (Dark) */
+  --scrollbar-thumb:      #334155;
+  --scrollbar-track:      transparent;
+  --scrollbar-thumb-hover: #475569;
 
   /* Shadows */
   --shadow-sm:            0 2px 6px rgba(0, 0, 0, 0.25);
@@ -88,6 +116,33 @@
   --gradient-hero:        linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   --gradient-card:        linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
   --gradient-primary:     linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+}
+
+/* Global Native Scrollbar Configuration */
+html {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: #0f172a;
+    --border-color: #0f172a;
+  }
+  [data-theme="dark"] {
+    --scrollbar-thumb: #ffffff;
+    --border-color: #ffffff;
+  }
+}
+
+/* Accessibility: Global Reduced Motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Single global shimmer animation keyframe */

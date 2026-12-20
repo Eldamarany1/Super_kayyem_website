@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useLocation, Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { STORIES as fallbackStories } from '../data/stories';
 import StarRating from '../components/ui/StarRating';
 import FlipbookReader from '../components/ui/FlipbookReader';
@@ -7,10 +8,14 @@ import '../styles/StoryPage.css';
 
 export function StoryPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated, isPremiumActive, purchasedStoryIds, purchaseStory } = useAuth();
+
   const storyId = useMemo(() => parseInt(id, 10), [id]);
   const [story, setStory] = useState(null);
   const [loading, setLoading] = useState(!isNaN(storyId));
+  const [purchasing, setPurchasing] = useState(false);
+  const [purchaseFeedback, setPurchaseFeedback] = useState({ type: '', text: '' });
 
   const loadStory = useCallback(async (sid) => {
     try {
@@ -37,8 +42,38 @@ export function StoryPage() {
   // Data-fetching effect — setState in async callback is the standard pattern
   useEffect(() => {
     if (isNaN(storyId)) return;
+    setPurchaseFeedback({ type: '', text: '' });
     loadStory(storyId); // eslint-disable-line react-hooks/set-state-in-effect
   }, [storyId, loadStory]);
+
+  const handlePurchaseStory = useCallback(async () => {
+    if (!story || !purchaseStory || purchasing) {
+      return { success: false, error: 'تعذر إتمام عملية الشراء حالياً.' };
+    }
+    setPurchasing(true);
+    setPurchaseFeedback({ type: '', text: '' });
+    try {
+      const result = await purchaseStory(story);
+      if (result?.success) {
+        setPurchaseFeedback({
+          type: 'success',
+          text: result.message || 'تم شراء القصة بنجاح! أصبحت القصة متاحة لك كاملة للأبد.',
+        });
+      } else {
+        setPurchaseFeedback({
+          type: 'error',
+          text: result?.error || 'تعذر إتمام شراء القصة حالياً.',
+        });
+      }
+      return result;
+    } catch (err) {
+      const msg = err?.message || 'حدث خطأ أثناء إتمام الشراء.';
+      setPurchaseFeedback({ type: 'error', text: msg });
+      return { success: false, error: msg };
+    } finally {
+      setPurchasing(false);
+    }
+  }, [story, purchaseStory, purchasing]);
 
   if (loading) {
     return (
@@ -56,23 +91,63 @@ export function StoryPage() {
         <div className="container" style={{ textAlign: 'center', padding: '80px 0' }}>
           <h2 style={{ marginBottom: '16px' }}>عذراً، لم يتم العثور على القصة</h2>
           <p style={{ marginBottom: '24px' }}>ربما تم تغيير الرابط أو أن القصة غير متوفرة حالياً.</p>
-          <button
-            type="button"
+          <Link
+            to="/library"
+            viewTransition
             className="btn btn-primary"
-            onClick={() => navigate('/library')}
           >
             العودة إلى المكتبة
-          </button>
+          </Link>
         </div>
       </section>
     );
   }
 
+  const isFree = story.isFree === true || story.IsFree === true;
+  const isPurchased =
+    story.id != null &&
+    Array.isArray(purchasedStoryIds) &&
+    purchasedStoryIds.some((pid) => String(pid) === String(story.id));
+  const isGuestLocked = !isAuthenticated && !isFree;
+  const hasFullAccess =
+    (isAuthenticated && isFree) ||
+    Boolean(isPremiumActive) ||
+    isPurchased;
+  const canBuyIndividually =
+    isAuthenticated && !isPremiumActive && !isFree && !isPurchased;
+
   const category = story.category || story.valueLearned || '';
-  const price = parseFloat(story.price ?? 0).toFixed(2);
+  const priceNum = parseFloat(story.price ?? 0);
+  const priceFormatted = Number.isFinite(priceNum)
+    ? priceNum % 1 === 0
+      ? String(priceNum)
+      : priceNum.toFixed(2)
+    : '0';
   const cover = story.coverImage || story.coverImageUrl || story.CoverImage || story.CoverImageUrl || '';
   const pdf = story.pdfUrl || story.PdfUrl || '';
   const age = story.targetAge || story.targetAgeGroup;
+
+  const currentPath = location.pathname || `/story/${story.id}`;
+  const encodedRedirect = encodeURIComponent(currentPath);
+
+  // Paywall mode & sample limit for FlipbookReader
+  const paywallMode = hasFullAccess
+    ? null
+    : !isAuthenticated && isFree
+    ? 'guest-free'
+    : 'free-paid';
+
+  const knownPageCount =
+    Array.isArray(story.pages) && story.pages.length > 0
+      ? story.pages.length
+      : Number(story.pageCount) || 0;
+
+  // For PDF stories, let FlipbookReader calculate 25% from the actual PDF page count
+  const maxAllowedPages = hasFullAccess
+    ? null
+    : pdf || knownPageCount <= 0
+    ? undefined
+    : Math.max(1, Math.ceil(knownPageCount * 0.25));
 
   return (
     <section id="story" className="story-page-section">
@@ -94,13 +169,13 @@ export function StoryPage() {
 
           <div className="story-info story-info-col">
             <div className="story-nav-back">
-              <button
-                type="button"
+              <Link
+                to="/library"
+                viewTransition
                 className="btn btn-outline"
-                onClick={() => navigate('/library')}
               >
                 ← العودة إلى قصصنا
-              </button>
+              </Link>
             </div>
 
             <h1>{story.title}</h1>
@@ -115,9 +190,25 @@ export function StoryPage() {
               <span className="tag">
                 ⭐ {story.rating != null ? `${Number(story.rating).toFixed(1)} / 5` : '—'}
               </span>
-              <span className="tag tag-yellow">{price} EGP</span>
+
+              {isFree ? (
+                <span className="tag story-status-tag story-status-tag--free">
+                  مجانية
+                </span>
+              ) : isPremiumActive ? (
+                <span className="tag story-status-tag story-status-tag--premium">
+                  متاحة باشتراكك
+                </span>
+              ) : isPurchased ? (
+                <span className="tag story-status-tag story-status-tag--owned">
+                  مملوكة لك للأبد
+                </span>
+              ) : (
+                <span className="tag tag-yellow">{priceFormatted} ج.م</span>
+              )}
+
               {pdf && (
-                <span className="tag tag-blue" style={{ background: '#fee2e2', color: '#991b1b', borderColor: '#fca5a5' }}>
+                <span className="tag story-status-tag story-status-tag--pdf">
                   📄 نسخة PDF متوفرة
                 </span>
               )}
@@ -134,21 +225,42 @@ export function StoryPage() {
               }
             />
 
-            {pdf && (
-              <div style={{ marginTop: '16px' }}>
+            {purchaseFeedback.text && (
+              <div
+                className={`story-purchase-feedback story-purchase-feedback--${purchaseFeedback.type}`}
+                role="status"
+              >
+                {purchaseFeedback.text}
+              </div>
+            )}
+
+            {/* Logged-in Free User on Unpurchased Paid Story: Upgrade or Buy Bar */}
+            {canBuyIndividually && (
+              <div className="story-upgrade-bar">
+                <Link to="/plans" className="story-btn-premium">
+                  👑 اشترك في سوبر قيم بلس (149 ج.م/شهرياً) لفتح كل القصص
+                </Link>
+                <button
+                  type="button"
+                  onClick={handlePurchaseStory}
+                  disabled={purchasing}
+                  className="story-btn-buy-single"
+                >
+                  {purchasing
+                    ? 'جاري إتمام الشراء...'
+                    : `شراء هذه القصة فقط (${priceFormatted} ج.م)`}
+                </button>
+              </div>
+            )}
+
+            {/* Direct PDF link only when user has full access */}
+            {hasFullAccess && pdf && (
+              <div style={{ marginTop: '8px' }}>
                 <a
                   href={pdf}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-primary"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    textDecoration: 'none',
-                    borderRadius: 'var(--border-radius-full)',
-                    padding: '10px 20px',
-                  }}
+                  className="btn btn-primary story-pdf-download-btn"
                 >
                   <span>📄</span>
                   <span>قراءة أو تحميل ملف PDF</span>
@@ -158,9 +270,47 @@ export function StoryPage() {
           </div>
         </div>
 
-        {/* 3D Interactive Flipbook Reader (Supports PDF & Fallback Pages) */}
+        {/* Reader Section: Blocked for Guests on Paid Stories, otherwise FlipbookReader */}
         <div className="story-reader-container">
-          <FlipbookReader story={story} />
+          {isGuestLocked ? (
+            <div className="story-login-gate-card" role="region" aria-label="تسجيل الدخول مطلوب">
+              <div className="story-login-gate-card__icon">🔒</div>
+              <h2 className="story-login-gate-card__title">هذه القصة مخصصة للأعضاء</h2>
+              <p className="story-login-gate-card__text">
+                يرجى تسجيل الدخول أو إنشاء حساب مجاني لتتمكن من تصفح عينة القصة أو الاشتراك.
+              </p>
+              <div className="story-login-gate-card__actions">
+                <Link
+                  to={`/login?redirect=${encodedRedirect}`}
+                  className="story-gate-btn story-gate-btn--primary"
+                >
+                  تسجيل الدخول
+                </Link>
+                <Link
+                  to={`/signup?redirect=${encodedRedirect}`}
+                  className="story-gate-btn story-gate-btn--secondary"
+                >
+                  إنشاء حساب مجاني
+                </Link>
+              </div>
+              <Link to="/plans" className="story-login-gate-card__plans-link">
+                استكشف مزايا اشتراك سوبر قيم بلس (149 ج.م/شهرياً) ←
+              </Link>
+            </div>
+          ) : (
+            <FlipbookReader
+              story={story}
+              maxAllowedPages={maxAllowedPages}
+              paywallMode={paywallMode}
+              storyPrice={story.price}
+              storyId={story.id}
+              storyTitle={story.title}
+              onPurchaseStory={canBuyIndividually ? handlePurchaseStory : undefined}
+              currentPath={currentPath}
+              isPurchasing={purchasing}
+              purchaseError={purchaseFeedback.type === 'error' ? purchaseFeedback.text : ''}
+            />
+          )}
         </div>
       </div>
     </section>

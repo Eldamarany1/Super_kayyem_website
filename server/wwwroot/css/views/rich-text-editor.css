@@ -1,0 +1,101 @@
+/* ============================================================
+   rich-text-editor.css — Custom WYSIWYG Editor Styles
+   Super Kayyem Admin Articles
+   ============================================================ */
+
+.sk-rte-wrapper {
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgba(11, 17, 32, 0.9);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sk-rte-wrapper:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.sk-rte-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.75rem;
+    background: rgba(30, 41, 59, 0.85);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.sk-rte-btn {
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+
+.sk-rte-btn:hover {
+    background: #3b82f6;
+    color: #ffffff;
+    border-color: #3b82f6;
+}
+
+.sk-rte-divider {
+    width: 1px;
+    height: 22px;
+    background: rgba(148, 163, 184, 0.25);
+    margin: 0 0.25rem;
+}
+
+.sk-rte-editor {
+    min-height: 150px;
+    padding: 1rem;
+    color: #f8fafc;
+    font-size: 1rem;
+    line-height: 1.8;
+    outline: none;
+    overflow-y: auto;
+    direction: rtl;
+    text-align: right;
+}
+
+.sk-rte-editor--large {
+    min-height: 260px;
+}
+
+.sk-rte-editor h2 {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: #fbbf24;
+    margin: 0.9rem 0 0.5rem;
+    text-wrap: balance;
+}
+
+.sk-rte-editor h3 {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: #60a5fa;
+    margin: 0.75rem 0 0.4rem;
+    text-wrap: balance;
+}
+
+.sk-rte-editor p {
+    margin-bottom: 0.75rem;
+    text-wrap: pretty;
+}
+
+.sk-rte-editor ul {
+    padding-right: 1.5rem;
+    margin-bottom: 0.75rem;
+    list-style-type: disc;
+}
+
+.sk-rte-editor li {
+    margin-bottom: 0.35rem;
+}
+

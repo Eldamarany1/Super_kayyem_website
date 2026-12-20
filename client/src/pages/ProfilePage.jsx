@@ -394,7 +394,7 @@ export function ProfilePage() {
       <div className="card shadow-sm border-0 rounded-4 p-4" style={{ backgroundColor: 'var(--card-bg, #fff)' }}>
         <div className="d-flex justify-content-between align-items-center mb-3">
           <h2 className="h5 fw-bold mb-0">📚 قصصي الممتلكة ({ownedStories.length})</h2>
-          <Link to="/library" className="btn btn-outline-primary btn-sm rounded-pill px-3">
+          <Link to="/library" viewTransition className="btn btn-outline-primary btn-sm rounded-pill px-3">
             تصفح المزيد من القصص
           </Link>
         </div>
@@ -404,7 +404,7 @@ export function ProfilePage() {
         ) : ownedStories.length === 0 ? (
           <div className="text-center py-4 text-secondary">
             <p className="mb-2">ليس لديك أي قصص ممتلكة حالياً.</p>
-            <Link to="/library" className="btn btn-primary btn-sm rounded-pill px-3">
+            <Link to="/library" viewTransition className="btn btn-primary btn-sm rounded-pill px-3">
               استكشف مكتبة سوبر قيم
             </Link>
           </div>
@@ -430,6 +430,7 @@ export function ProfilePage() {
                     </div>
                     <Link
                       to={`/story/${story.id}`}
+                      viewTransition
                       className="btn btn-sm btn-primary w-100 rounded-pill"
                     >
                       اقرأ القصة الآن ←

@@ -9,6 +9,9 @@
 @* Import the models namespace — allows writing "Story" directly instead of "SuperKayyem.Models.Story" *@
 @using SuperKayyem.Models
 
+@* Import the security namespace — allows using PasswordHasherHelper directly in views *@
+@using SuperKayyem.Security
+
 @* Enable Tag Helpers: allows using asp-action, asp-for, asp-route-id... in HTML
    * means "from all assemblies", Microsoft.AspNetCore.Mvc.TagHelpers is the official library *@
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
