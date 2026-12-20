@@ -140,6 +140,7 @@ public class StoriesController : Controller
 
     // POST: /api/stories
     [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("/api/stories")]
     public async Task<IActionResult> Add([FromForm] Story story, IFormFile? pdfFile, IFormFile? imageFile, CancellationToken ct = default)
     {
@@ -206,6 +207,7 @@ public class StoriesController : Controller
 
     // PUT: /api/stories/{id}
     [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPut("/api/stories/{id:int}")]
     public async Task<IActionResult> ApiEdit(int id, [FromForm] Story story, IFormFile? imageFile, IFormFile? pdfFile, CancellationToken ct = default)
     {
@@ -272,6 +274,7 @@ public class StoriesController : Controller
 
     // DELETE: /api/stories/{id}
     [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpDelete("/api/stories/{id:int}")]
     public async Task<IActionResult> ApiDelete(int id, CancellationToken ct = default)
     {
@@ -288,6 +291,7 @@ public class StoriesController : Controller
 
     // POST: /api/stories/{id}/rate
     [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("/api/stories/{id:int}/rate")]
     public async Task<IActionResult> RateStory(int id, [FromBody] RateStoryDto? dto, CancellationToken ct = default)
     {

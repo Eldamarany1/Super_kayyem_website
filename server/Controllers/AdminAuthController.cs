@@ -18,11 +18,16 @@ namespace SuperKayyem.Controllers
     {
         private readonly SuperKayyemDbContext _context;
         private readonly ILogger<AdminAuthController> _logger;
+        private readonly JwtRs256Helper _jwtHelper;
 
-        public AdminAuthController(SuperKayyemDbContext context, ILogger<AdminAuthController>? logger = null)
+        public AdminAuthController(
+            SuperKayyemDbContext context,
+            ILogger<AdminAuthController>? logger = null,
+            JwtRs256Helper? jwtHelper = null)
         {
             _context = context;
             _logger = logger ?? NullLogger<AdminAuthController>.Instance;
+            _jwtHelper = jwtHelper ?? new JwtRs256Helper();
         }
 
         // GET: /AdminAuth/Login
@@ -138,6 +143,16 @@ namespace SuperKayyem.Controllers
                 principal,
                 new AuthenticationProperties { IsPersistent = true });
 
+            // Also issue a signed asymmetric RS256 JWT stored in a hardened HttpOnly/Secure/SameSite=Strict cookie
+            var jwtToken = _jwtHelper.GenerateToken(adminUser.Id.ToString(), adminUser.Email, adminUser.Role);
+            Response.Cookies.Append("AdminJwt", jwtToken, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Expires = DateTimeOffset.UtcNow.Add(JwtRs256Helper.DefaultLifetime)
+            });
+
             if (!string.IsNullOrWhiteSpace(returnUrl) && 
                 Url.IsLocalUrl(returnUrl) && 
                 !returnUrl.StartsWith("/AdminAuth", StringComparison.OrdinalIgnoreCase))
@@ -237,6 +252,12 @@ namespace SuperKayyem.Controllers
         public async Task<IActionResult> Logout()
         {
             await HttpContext.SignOutAsync("AdminCookie");
+            Response.Cookies.Delete("AdminJwt", new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict
+            });
             return RedirectToAction(nameof(Login));
         }
 
@@ -246,6 +267,12 @@ namespace SuperKayyem.Controllers
         public async Task<IActionResult> LogoutGet()
         {
             await HttpContext.SignOutAsync("AdminCookie");
+            Response.Cookies.Delete("AdminJwt", new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict
+            });
             return RedirectToAction(nameof(Login));
         }
 

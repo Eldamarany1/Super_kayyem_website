@@ -16,17 +16,24 @@ using Account = SuperKayyem.Models.Account;
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
+[IgnoreAntiforgeryToken]
 public class AccountsController : ControllerBase
 {
     private readonly SuperKayyemDbContext _context;
     private readonly ILogger<AccountsController> _logger;
     private readonly Cloudinary _cloudinary;
+    private readonly JwtRs256Helper _jwtHelper;
 
-    public AccountsController(SuperKayyemDbContext context, ILogger<AccountsController> logger, Cloudinary cloudinary)
+    public AccountsController(
+        SuperKayyemDbContext context,
+        ILogger<AccountsController> logger,
+        Cloudinary cloudinary,
+        JwtRs256Helper? jwtHelper = null)
     {
         _context = context;
         _logger = logger;
         _cloudinary = cloudinary;
+        _jwtHelper = jwtHelper ?? new JwtRs256Helper();
     }
 
     /// <summary>
@@ -132,10 +139,13 @@ public class AccountsController : ControllerBase
 
         _logger.LogInformation("New account registered via API: {Email} (ID: {Id})", newAccount.Email, newAccount.Id);
 
+        var token = _jwtHelper.GenerateToken(newAccount.Id.ToString(), newAccount.Email, "User");
+
         return Ok(new
         {
             success = true,
             message = "تم إنشاء الحساب بنجاح",
+            token,
             account = MapAccountDto(newAccount)
         });
     }
@@ -187,7 +197,9 @@ public class AccountsController : ControllerBase
 
         _logger.LogInformation("Customer logged in: {Email} (ID: {Id})", account.Email, account.Id);
 
-        return Ok(MapAccountDto(account));
+        var token = _jwtHelper.GenerateToken(account.Id.ToString(), account.Email, "User");
+
+        return Ok(MapAccountDto(account, token));
     }
 
     /// <summary>
@@ -473,7 +485,7 @@ public class AccountsController : ControllerBase
         });
     }
 
-    private static object MapAccountDto(Account account)
+    private static object MapAccountDto(Account account, string? token = null)
     {
         var purchasedStories = account.PurchasedStories ?? [];
         var purchasedStoryIds = purchasedStories.Select(p => p.StoryId).Distinct().ToList();
@@ -506,7 +518,8 @@ public class AccountsController : ControllerBase
             createdAt = account.CreatedAt,
             isDeleted = account.IsDeleted,
             isUpdated = account.IsUpdated,
-            updatedAt = account.UpdatedAt
+            updatedAt = account.UpdatedAt,
+            token
         };
     }
 

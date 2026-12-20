@@ -3,16 +3,24 @@ using System.Text.Json;
 using CloudinaryDotNet;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.CookiePolicy;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add MVC Controllers and Views with camelCase JSON serialization
-builder.Services.AddControllersWithViews()
+// Add MVC Controllers and Views with camelCase JSON serialization + global CSRF protection
+builder.Services.AddControllersWithViews(options =>
+    {
+        options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -41,7 +49,12 @@ builder.Services.AddDbContext<SuperKayyemDbContext>(options =>
         mongoSettings?.AtlasURI ?? "",
         mongoSettings?.DatabaseName ?? "SuperKayyemDb"));
 
-// Cookie Authentication for Admin Panel
+// Register RSA-2048 JWT RS256 helper as a Singleton (auto-generates PEM keys in server/Keys/ if missing)
+var jwtKeysDir = Path.Combine(builder.Environment.ContentRootPath, "Keys");
+var jwtHelper = new JwtRs256Helper(keysDirectory: jwtKeysDir);
+builder.Services.AddSingleton(jwtHelper);
+
+// Cookie Authentication for Admin Panel + Asymmetric RS256 JWT Bearer for API endpoints
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultScheme = "AdminCookie";
@@ -50,12 +63,19 @@ builder.Services.AddAuthentication(options =>
     options.DefaultSignInScheme = "AdminCookie";
     options.DefaultSignOutScheme = "AdminCookie";
 })
+.AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    options.MapInboundClaims = false;
+    options.RequireHttpsMetadata = false; // Allow local HTTP testing on localhost:5080
+    options.TokenValidationParameters = jwtHelper.CreateValidationParameters();
+})
 .AddCookie("AdminCookie", options =>
 {
     options.Cookie.Name = "SuperKayyem.AdminAuth";
     options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.IsEssential = true;
     options.LoginPath = "/AdminAuth/Login";
     options.AccessDeniedPath = "/AdminAuth/AccessDenied";
     options.ExpireTimeSpan = TimeSpan.FromHours(12);
@@ -102,6 +122,29 @@ builder.Services.AddAuthentication(options =>
 });
 
 builder.Services.AddAuthorization();
+
+// Global Cookie Policy hardening (mitigates XSS theft, MITM sniffing, and CSRF)
+builder.Services.Configure<CookiePolicyOptions>(options =>
+{
+    options.MinimumSameSitePolicy = SameSiteMode.Strict;
+    options.HttpOnly = HttpOnlyPolicy.Always;
+    options.Secure = CookieSecurePolicy.Always;
+});
+
+// Harden Antiforgery cookie.
+// Note: DefaultAntiforgery.CheckSSLConfig throws InvalidOperationException on plain HTTP requests
+// when SecurePolicy is Always, so use SameAsRequest in Development to keep http://localhost:5080
+// working; global CookiePolicyOptions still appends the Secure flag on emitted Set-Cookie headers.
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.Name = "SuperKayyem.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.HeaderName = "X-CSRF-TOKEN";
+});
 
 // Modern Web: Native Response Compression (Brotli & Gzip)
 builder.Services.AddResponseCompression(options =>
@@ -216,6 +259,8 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseRouting();
 
 app.UseCors("AllowFrontend");
+
+app.UseCookiePolicy();
 
 app.UseAuthentication();
 app.UseAuthorization();

@@ -8,6 +8,7 @@ namespace SuperKayyem.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [IgnoreAntiforgeryToken]
     [AllowAnonymous]
     public class ArticlesController : ControllerBase
     {
