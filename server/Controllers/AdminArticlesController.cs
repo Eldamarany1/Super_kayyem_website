@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security.Files;
 
 namespace SuperKayyem.Controllers
 {
@@ -16,16 +17,19 @@ namespace SuperKayyem.Controllers
         private readonly SuperKayyemDbContext _context;
         private readonly Cloudinary? _cloudinary;
         private readonly ILogger<AdminArticlesController> _logger;
+        private readonly IFileUploadValidator _fileUploadValidator;
 
         public AdminArticlesController(
             SuperKayyemDbContext context,
             ILogger<AdminArticlesController> logger,
             Cloudinary? cloudinary = null,
-            IConfiguration? configuration = null)
+            IConfiguration? configuration = null,
+            IFileUploadValidator? fileUploadValidator = null)
         {
             _context = context;
             _logger = logger;
             _cloudinary = cloudinary;
+            _fileUploadValidator = fileUploadValidator ?? new FileUploadValidator();
 
             if (_cloudinary == null && configuration != null)
             {
@@ -52,9 +56,9 @@ namespace SuperKayyem.Controllers
                 {
                     ViewBag.PendingRequestsCount = await _context.AdminUsers.CountAsync(u => u.Status == "Pending");
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Fallback
+                    _logger.LogWarning(ex, "Failed to query pending admin requests count.");
                 }
             }
 
@@ -76,18 +80,7 @@ namespace SuperKayyem.Controllers
                 return true;
             }
 
-            // Only fallback to name if the article has no recorded AuthorEmail (e.g. legacy seed data)
-            if (string.IsNullOrWhiteSpace(article.AuthorEmail))
-            {
-                var currentName = User.Identity?.Name?.Trim().ToLowerInvariant() ?? "";
-                if (!string.IsNullOrWhiteSpace(currentName) &&
-                    !string.IsNullOrWhiteSpace(article.AuthorName) &&
-                    article.AuthorName.Trim().ToLowerInvariant() == currentName)
-                {
-                    return true;
-                }
-            }
-
+            // Fail closed: never fall back to mutable/display AuthorName when AuthorEmail is missing.
             return false;
         }
 
@@ -159,12 +152,19 @@ namespace SuperKayyem.Controllers
 
             if (imageFile != null && imageFile.Length > 0 && _cloudinary != null)
             {
+                var fileCheck = _fileUploadValidator.ValidateImage(imageFile);
+                if (!fileCheck.IsValid)
+                {
+                    ModelState.AddModelError("imageFile", fileCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                    return View(article);
+                }
+
                 try
                 {
                     using var stream = imageFile.OpenReadStream();
                     var uploadParams = new ImageUploadParams
                     {
-                        File = new FileDescription(imageFile.FileName, stream),
+                        File = new FileDescription(fileCheck.SafeFileName!, stream),
                         Folder = "super_kayyem/articles"
                     };
                     var uploadResult = await _cloudinary.UploadAsync(uploadParams);
@@ -252,12 +252,19 @@ namespace SuperKayyem.Controllers
 
             if (imageFile != null && imageFile.Length > 0 && _cloudinary != null)
             {
+                var fileCheck = _fileUploadValidator.ValidateImage(imageFile);
+                if (!fileCheck.IsValid)
+                {
+                    ModelState.AddModelError("imageFile", fileCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                    return View(existing);
+                }
+
                 try
                 {
                     using var stream = imageFile.OpenReadStream();
                     var uploadParams = new ImageUploadParams
                     {
-                        File = new FileDescription(imageFile.FileName, stream),
+                        File = new FileDescription(fileCheck.SafeFileName!, stream),
                         Folder = "super_kayyem/articles"
                     };
                     var uploadResult = await _cloudinary.UploadAsync(uploadParams);

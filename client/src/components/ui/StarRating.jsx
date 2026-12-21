@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import '../../styles/StarRating.css';
 
 export function StarRating({ storyId, currentRating, onRatingUpdated }) {
-  const { user, isAuthenticated, ownsStory, ownStory } = useAuth();
+  const { user, token, isAuthenticated, ownsStory, ownStory } = useAuth();
   const [hoverRating, setHoverRating] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [userRating, setUserRating] = useState(null);
@@ -47,11 +47,15 @@ export function StarRating({ storyId, currentRating, onRatingUpdated }) {
     setMessage('');
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const res = await fetch(`/api/stories/${storyId}/rate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
-          accountId: user.id,
           accountName: `${user.firstName || user.name || ''} ${user.lastName || ''}`.trim() || 'قارئ سوبر قيم',
           rating: score,
           score: score,
@@ -66,10 +70,6 @@ export function StarRating({ storyId, currentRating, onRatingUpdated }) {
 
       setUserRating(score);
       setMessage(data.message || 'تم تسجيل تقييمك بنجاح! ⭐');
-
-      if (!isOwned && ownStory) {
-        ownStory(storyId);
-      }
 
       if (onRatingUpdated && data.rating != null) {
         onRatingUpdated(data.rating);

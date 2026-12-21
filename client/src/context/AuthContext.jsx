@@ -3,6 +3,13 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo } 
 const AuthContext = createContext(null);
 
 const STORAGE_KEY = 'super_kayyem_user';
+const TOKEN_STORAGE_KEY = 'super_kayyem_token';
+
+function sanitizeUserProfile(userData) {
+  if (!userData) return null;
+  const { password, Password, token, Token, ...safeProfile } = userData;
+  return safeProfile;
+}
 
 function extractPurchasedStories(rawUser) {
   const list = rawUser?.purchasedStories ?? rawUser?.PurchasedStories ?? [];
@@ -107,7 +114,15 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? normalizeUser(JSON.parse(saved)) : null;
+      return saved ? normalizeUser(sanitizeUserProfile(JSON.parse(saved))) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [token, setToken] = useState(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || null;
     } catch {
       return null;
     }
@@ -116,14 +131,22 @@ export function AuthProvider({ children }) {
   // Save to localStorage whenever user state changes
   useEffect(() => {
     if (user) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizeUserProfile(user)));
     } else {
       localStorage.removeItem(STORAGE_KEY);
     }
   }, [user]);
 
+  useEffect(() => {
+    if (token) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  }, [token]);
+
   const persistUser = useCallback((nextRawUser) => {
-    const normalized = normalizeUser(nextRawUser);
+    const normalized = nextRawUser ? normalizeUser(sanitizeUserProfile(nextRawUser)) : null;
     setUser(normalized);
     if (normalized) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
@@ -133,11 +156,25 @@ export function AuthProvider({ children }) {
     return normalized;
   }, []);
 
-  // Two-way synchronization: fetch latest account data from backend in background
+  const logout = useCallback(() => {
+    persistUser(null);
+    setToken(null);
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  }, [persistUser]);
+
+  // Two-way synchronization: fetch latest account data from MongoDB in background
   const refreshUser = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id || !token) return;
     try {
-      const res = await fetch(`/api/accounts/${user.id}`);
+      const res = await fetch(`/api/accounts/${user.id}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (res.status === 401) {
+        logout();
+        return;
+      }
       if (res.ok) {
         const freshUser = await safeParseJson(res);
         if (freshUser) {
@@ -147,30 +184,32 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.warn('Could not refresh user session from server:', err);
     }
-  }, [user?.id, persistUser]);
+  }, [user?.id, token, logout, persistUser]);
 
   // Run refresh on initial load if user is logged in
   useEffect(() => {
-    if (user?.id) {
+    if (user?.id && token) {
       refreshUser();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const login = useCallback(
-    (userData) => {
-      return persistUser(userData);
+    (userData, explicitToken = null) => {
+      const jwt = explicitToken || userData?.token || userData?.Token || null;
+      const saved = persistUser(userData);
+      if (jwt) {
+        setToken(jwt);
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, jwt);
+      }
+      return saved;
     },
     [persistUser]
   );
 
-  const logout = useCallback(() => {
-    persistUser(null);
-  }, [persistUser]);
-
   const updateUser = useCallback((updatedData) => {
     setUser((prev) => {
-      const merged = normalizeUser({ ...(prev || {}), ...updatedData });
+      const merged = normalizeUser(sanitizeUserProfile({ ...(prev || {}), ...updatedData }));
       if (merged) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
       }
@@ -206,10 +245,13 @@ export function AuthProvider({ children }) {
   // Add story to owned list ("Add to My Library")
   const ownStory = useCallback(
     async (storyId) => {
-      if (!user?.id) return { success: false, error: 'يجب تسجيل الدخول أولاً' };
+      if (!user?.id || !token) return { success: false, error: 'يجب تسجيل الدخول أولاً' };
       try {
         const res = await fetch(`/api/accounts/${user.id}/own-story/${storyId}`, {
           method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
         });
         if (!res.ok) {
           const err = await safeParseJson(res);
@@ -222,7 +264,7 @@ export function AuthProvider({ children }) {
         return { success: false, error: err.message };
       }
     },
-    [user?.id, updateUser]
+    [user?.id, token, updateUser]
   );
 
   // Activate SuperKayyem Plus monthly demo subscription
@@ -254,7 +296,10 @@ export function AuthProvider({ children }) {
       try {
         const res = await fetch(`/api/accounts/${user.id}/subscribe`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify(payload || {}),
         });
 
@@ -289,7 +334,7 @@ export function AuthProvider({ children }) {
         return applyLocalActivation();
       }
     },
-    [user, persistUser]
+    [user, token, persistUser]
   );
 
   // Cancel SuperKayyem Plus subscription while permanently preserving purchasedStoryIds
@@ -320,6 +365,7 @@ export function AuthProvider({ children }) {
     try {
       const res = await fetch(`/api/accounts/${user.id}/cancel-subscription`, {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
 
       if (isOfflineResponse(res)) {
@@ -371,7 +417,7 @@ export function AuthProvider({ children }) {
       console.warn('Backend unavailable during cancel-subscription, falling back to local state:', err);
       return applyLocalCancellation();
     }
-  }, [user, persistUser]);
+  }, [user, token, persistUser]);
 
   // Purchase an individual story permanently (blocked for active Premium subscribers)
   const purchaseStory = useCallback(
@@ -439,6 +485,7 @@ export function AuthProvider({ children }) {
       try {
         const res = await fetch(`/api/accounts/${user.id}/purchase-story/${storyId}`, {
           method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
 
         if (isOfflineResponse(res)) {
@@ -476,13 +523,14 @@ export function AuthProvider({ children }) {
         return applyLocalPurchase();
       }
     },
-    [user, isPremiumActive, persistUser]
+    [user, token, isPremiumActive, persistUser]
   );
 
   const value = useMemo(
     () => ({
       user,
-      isAuthenticated: Boolean(user),
+      token,
+      isAuthenticated: Boolean(user && token),
       isPremiumActive,
       subscriptionTier,
       subscriptionExpiresAt,
@@ -500,6 +548,7 @@ export function AuthProvider({ children }) {
     }),
     [
       user,
+      token,
       isPremiumActive,
       subscriptionTier,
       subscriptionExpiresAt,

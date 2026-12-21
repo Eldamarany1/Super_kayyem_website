@@ -130,7 +130,7 @@ export function SignupPage() {
 
       // Immediately log in user and sync navbar
       if (data.account) {
-        login(data.account);
+        login(data.account, data.token || data.account.token);
       }
 
       if (document.startViewTransition) {

@@ -45,7 +45,7 @@ export function LoginPage() {
         throw new Error(data.error || 'فشل تسجيل الدخول');
       }
 
-      login(data);
+      login(data, data.token || data.Token);
       if (document.startViewTransition) {
         document.startViewTransition(() => {
           navigate(redirectTarget, { replace: true });

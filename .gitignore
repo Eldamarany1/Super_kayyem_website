@@ -35,11 +35,18 @@ server/out/
 # ── Secrets and Environment Settings ──────────────
 .env
 .env.*
+appsettings.json
+appsettings.Development.json
 appsettings.Production.json
+appsettings.*.json
 server/appsettings.json
 server/appsettings.Development.json
 server/appsettings.*.json
+server/appsettings2.json
 !server/appsettings.Example.json
+rsa_private.pem
+server/Keys/*.pem
+*.pem
 
 # ── AI Agents & Prompts ───────────────────────────
 .agents/

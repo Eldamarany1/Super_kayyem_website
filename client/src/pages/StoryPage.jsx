@@ -9,13 +9,14 @@ import '../styles/StoryPage.css';
 export function StoryPage() {
   const { id } = useParams();
   const location = useLocation();
-  const { isAuthenticated, isPremiumActive, purchasedStoryIds, purchaseStory } = useAuth();
+  const { isAuthenticated, token, ownsStory, isPremiumActive, purchasedStoryIds, purchaseStory } = useAuth();
 
   const storyId = useMemo(() => parseInt(id, 10), [id]);
   const [story, setStory] = useState(null);
   const [loading, setLoading] = useState(!isNaN(storyId));
   const [purchasing, setPurchasing] = useState(false);
   const [purchaseFeedback, setPurchaseFeedback] = useState({ type: '', text: '' });
+  const [pdfDownloadError, setPdfDownloadError] = useState('');
 
   const loadStory = useCallback(async (sid) => {
     try {
@@ -124,7 +125,10 @@ export function StoryPage() {
       : priceNum.toFixed(2)
     : '0';
   const cover = story.coverImage || story.coverImageUrl || story.CoverImage || story.CoverImageUrl || '';
-  const pdf = story.pdfUrl || story.PdfUrl || '';
+  const isPaidStory = Number(story.price ?? 0) > 0;
+  const pdf = !isPaidStory ? (story.pdfUrl || story.PdfUrl || '') : '';
+  const hasPdf = Boolean(story.hasPdf || story.HasPdf || pdf);
+  const canAccessPdf = hasPdf && (!isPaidStory || (Boolean(token) && ownsStory(story.id)));
   const age = story.targetAge || story.targetAgeGroup;
 
   const currentPath = location.pathname || `/story/${story.id}`;
@@ -145,9 +149,33 @@ export function StoryPage() {
   // For PDF stories, let FlipbookReader calculate 25% from the actual PDF page count
   const maxAllowedPages = hasFullAccess
     ? null
-    : pdf || knownPageCount <= 0
+    : hasPdf || knownPageCount <= 0
     ? undefined
     : Math.max(1, Math.ceil(knownPageCount * 0.25));
+
+  const handleOpenAuthorizedPdf = async () => {
+    setPdfDownloadError('');
+    if (!token) {
+      setPdfDownloadError('يرجى تسجيل الدخول لفتح ملف PDF');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/stories/${story.id}/pdf`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        setPdfDownloadError(res.status === 403 ? 'هذه القصة المدفوعة غير مملوكة لحسابك' : 'تعذر تحميل ملف PDF');
+        return;
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch {
+      setPdfDownloadError('تعذر تحميل ملف PDF');
+    }
+  };
 
   return (
     <section id="story" className="story-page-section">
@@ -190,7 +218,6 @@ export function StoryPage() {
               <span className="tag">
                 ⭐ {story.rating != null ? `${Number(story.rating).toFixed(1)} / 5` : '—'}
               </span>
-
               {isFree ? (
                 <span className="tag story-status-tag story-status-tag--free">
                   مجانية
@@ -207,7 +234,7 @@ export function StoryPage() {
                 <span className="tag tag-yellow">{priceFormatted} ج.م</span>
               )}
 
-              {pdf && (
+              {hasPdf && (
                 <span className="tag story-status-tag story-status-tag--pdf">
                   📄 نسخة PDF متوفرة
                 </span>
@@ -253,18 +280,32 @@ export function StoryPage() {
               </div>
             )}
 
-            {/* Direct PDF link only when user has full access */}
-            {hasFullAccess && pdf && (
-              <div style={{ marginTop: '8px' }}>
-                <a
-                  href={pdf}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary story-pdf-download-btn"
-                >
-                  <span>📄</span>
-                  <span>قراءة أو تحميل ملف PDF</span>
-                </a>
+            {/* PDF access: authorized proxy endpoint for paid stories, direct link for free stories */}
+            {hasFullAccess && canAccessPdf && (
+              <div style={{ marginTop: '16px' }}>
+                {isPaidStory || !pdf ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenAuthorizedPdf}
+                    className="btn btn-primary story-pdf-download-btn"
+                  >
+                    <span>📄</span>
+                    <span>قراءة أو تحميل ملف PDF</span>
+                  </button>
+                ) : (
+                  <a
+                    href={pdf}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary story-pdf-download-btn"
+                  >
+                    <span>📄</span>
+                    <span>قراءة أو تحميل ملف PDF</span>
+                  </a>
+                )}
+                {pdfDownloadError && (
+                  <p style={{ color: '#b91c1c', marginTop: '8px', fontSize: '0.9rem' }}>{pdfDownloadError}</p>
+                )}
               </div>
             )}
           </div>

@@ -1,13 +1,23 @@
 namespace SuperKayyem.Controllers;
 
+using System.Globalization;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text.Json;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
 using SuperKayyem.Security;
+using SuperKayyem.Security.Auth;
+using SuperKayyem.Security.Files;
+using SuperKayyem.Security.RateLimiting;
 using Account = SuperKayyem.Models.Account;
 
 /// <summary>
@@ -22,18 +32,30 @@ public class AccountsController : ControllerBase
     private readonly SuperKayyemDbContext _context;
     private readonly ILogger<AccountsController> _logger;
     private readonly Cloudinary _cloudinary;
-    private readonly JwtRs256Helper _jwtHelper;
+    private readonly IBlindIndexService? _blindIndexService;
+    private readonly IPasswordHasher<Account> _passwordHasher;
+    private readonly ICustomerJwtTokenService? _jwtTokenService;
+    private readonly IFileUploadValidator _fileUploadValidator;
+    private readonly JwtRs256Helper? _jwtHelper;
 
     public AccountsController(
         SuperKayyemDbContext context,
         ILogger<AccountsController> logger,
         Cloudinary cloudinary,
+        IBlindIndexService? blindIndexService = null,
+        IPasswordHasher<Account>? passwordHasher = null,
+        ICustomerJwtTokenService? jwtTokenService = null,
+        IFileUploadValidator? fileUploadValidator = null,
         JwtRs256Helper? jwtHelper = null)
     {
         _context = context;
         _logger = logger;
         _cloudinary = cloudinary;
-        _jwtHelper = jwtHelper ?? new JwtRs256Helper();
+        _blindIndexService = blindIndexService;
+        _passwordHasher = passwordHasher ?? new PasswordHasher<Account>();
+        _jwtTokenService = jwtTokenService;
+        _fileUploadValidator = fileUploadValidator ?? new FileUploadValidator();
+        _jwtHelper = jwtHelper;
     }
 
     /// <summary>
@@ -41,6 +63,7 @@ public class AccountsController : ControllerBase
     /// Supports Cloudinary profile picture upload and preset avatar selection.
     /// </summary>
     [HttpPost("register")]
+    [EnableRateLimiting(AuthRateLimitOptions.RegisterPolicyName)]
     public async Task<IActionResult> Register(
         [FromForm] string firstName,
         [FromForm] string lastName,
@@ -60,9 +83,12 @@ public class AccountsController : ControllerBase
         }
 
         var normalizedEmail = email.Trim().ToLowerInvariant();
+        string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
 
         // Check if an account with this email already exists
-        var emailExists = await _context.Accounts.AnyAsync(a => a.Email.ToLower() == normalizedEmail, ct);
+        var emailExists = emailHash != null
+            ? await _context.Accounts.AnyAsync(a => a.EmailHash == emailHash, ct)
+            : await _context.Accounts.AnyAsync(a => a.Email.ToLower() == normalizedEmail, ct);
         if (emailExists)
         {
             return BadRequest(new { error = "هذا البريد الإلكتروني مسجل بالفعل. يرجى تسجيل الدخول أو استخدام بريد آخر." });
@@ -104,10 +130,16 @@ public class AccountsController : ControllerBase
         // Upload custom avatar file to Cloudinary if provided
         if (avatarFile != null && avatarFile.Length > 0)
         {
+            var fileCheck = _fileUploadValidator.ValidateImage(avatarFile);
+            if (!fileCheck.IsValid)
+            {
+                return BadRequest(new { error = fileCheck.ErrorMessage });
+            }
+
             using var stream = avatarFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(avatarFile.FileName, stream),
+                File = new FileDescription(fileCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/avatars"
             };
 
@@ -125,7 +157,8 @@ public class AccountsController : ControllerBase
             FirstName = firstName.Trim(),
             LastName = lastName.Trim(),
             Email = normalizedEmail,
-            Password = PasswordHasherHelper.HashPassword(password),
+            EmailHash = emailHash ?? string.Empty,
+            Password = string.Empty,
             DateOfBirth = dateOfBirth ?? DateTime.UtcNow.AddYears(-30),
             Gender = string.IsNullOrWhiteSpace(gender) ? "ذكر" : gender.Trim(),
             ProfilePictureUrl = finalProfilePictureUrl,
@@ -133,20 +166,27 @@ public class AccountsController : ControllerBase
             Children = childrenList,
             CreatedAt = DateTime.UtcNow
         };
+        newAccount.Password = _passwordHasher.HashPassword(newAccount, password);
+
+        if (_jwtHelper == null && _jwtTokenService == null)
+        {
+            throw new InvalidOperationException("JWT token service is not configured.");
+        }
 
         await _context.Accounts.AddAsync(newAccount, ct);
         await _context.SaveChangesAsync(ct);
 
-        _logger.LogInformation("New account registered via API: {Email} (ID: {Id})", newAccount.Email, newAccount.Id);
-
-        var token = _jwtHelper.GenerateToken(newAccount.Id.ToString(), newAccount.Email, "User");
+        string token = _jwtHelper != null
+            ? _jwtHelper.GenerateToken(newAccount.Id.ToString(), newAccount.Email, "User")
+            : _jwtTokenService!.CreateToken(newAccount);
+        _logger.LogInformation("New account registered via API (ID: {Id})", newAccount.Id);
 
         return Ok(new
         {
             success = true,
             message = "تم إنشاء الحساب بنجاح",
             token,
-            account = MapAccountDto(newAccount)
+            account = AccountResponseDto.FromAccount(newAccount, token)
         });
     }
 
@@ -155,6 +195,7 @@ public class AccountsController : ControllerBase
     /// Auto-seeds sample accounts if the database is currently empty.
     /// </summary>
     [HttpPost("login")]
+    [EnableRateLimiting(AuthRateLimitOptions.LoginPolicyName)]
     public async Task<IActionResult> Login([FromBody] LoginDto loginDto, CancellationToken ct = default)
     {
         if (loginDto == null || string.IsNullOrWhiteSpace(loginDto.Email) || string.IsNullOrWhiteSpace(loginDto.Password))
@@ -163,6 +204,7 @@ public class AccountsController : ControllerBase
         }
 
         var normalizedEmail = loginDto.Email.Trim().ToLowerInvariant();
+        string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
 
         // Check if database needs initial seeding
         var any = await _context.Accounts.AnyAsync(ct);
@@ -173,54 +215,101 @@ public class AccountsController : ControllerBase
             await _context.SaveChangesAsync(ct);
         }
 
-        var account = await _context.Accounts.FirstOrDefaultAsync(
-            a => a.Email.ToLower() == normalizedEmail, ct);
+        var account = emailHash != null
+            ? await _context.Accounts.FirstOrDefaultAsync(a => a.EmailHash == emailHash, ct)
+            : await _context.Accounts.FirstOrDefaultAsync(a => a.Email.ToLower() == normalizedEmail, ct);
 
-        // Always execute a full 310,000-iteration PBKDF2 check (using DummyHash when the account
-        // does not exist, is deleted, or lacks a valid hash) to prevent user-enumeration timing leaks.
-        bool passwordValid = account != null && !account.IsDeleted && PasswordHasherHelper.IsHashed(account.Password)
-            ? PasswordHasherHelper.VerifyPassword(loginDto.Password, account.Password)
-            : PasswordHasherHelper.VerifyDummy(loginDto.Password);
-
-        if (account == null || account.IsDeleted || !passwordValid)
+        if (account == null || account.IsDeleted)
         {
-            _logger.LogWarning("Failed customer login attempt for email '{Email}'.", normalizedEmail);
+            // Constant-time dummy check to mitigate user-enumeration timing leaks
+            _ = PasswordHasherHelper.VerifyDummy(loginDto.Password);
+            _logger.LogWarning("SecurityEvent: CustomerLoginFailed (account not found).");
             return Unauthorized(new { error = "البريد الإلكتروني أو كلمة المرور غير صحيحة" });
+        }
+
+        bool isCustomPbkdf2 = PasswordHasherHelper.IsHashed(account.Password);
+        PasswordVerificationResult verificationResult;
+        if (isCustomPbkdf2)
+        {
+            verificationResult = PasswordHasherHelper.VerifyPassword(loginDto.Password, account.Password)
+                ? PasswordVerificationResult.Success
+                : PasswordVerificationResult.Failed;
+        }
+        else
+        {
+            try
+            {
+                verificationResult = _passwordHasher.VerifyHashedPassword(account, account.Password, loginDto.Password);
+            }
+            catch (FormatException)
+            {
+                verificationResult = PasswordVerificationResult.Failed;
+            }
+        }
+        if (verificationResult == PasswordVerificationResult.Failed)
+        {
+            _logger.LogWarning("SecurityEvent: CustomerLoginFailed (invalid password) for account {AccountId}.", account.Id);
+            return Unauthorized(new { error = "البريد الإلكتروني أو كلمة المرور غير صحيحة" });
+        }
+
+        bool needsSave = false;
+        if (verificationResult == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            account.Password = _passwordHasher.HashPassword(account, loginDto.Password);
+            needsSave = true;
         }
 
         // Ensure OwnedStoryIds is initialized
         if (account.OwnedStoryIds == null || !account.OwnedStoryIds.Any())
         {
             account.OwnedStoryIds = [1, 2, 3];
+            needsSave = true;
+        }
+
+        if (needsSave)
+        {
             await _context.SaveChangesAsync(ct);
         }
 
-        _logger.LogInformation("Customer logged in: {Email} (ID: {Id})", account.Email, account.Id);
+        if (_jwtHelper == null && _jwtTokenService == null)
+        {
+            throw new InvalidOperationException("JWT token service is not configured.");
+        }
 
-        var token = _jwtHelper.GenerateToken(account.Id.ToString(), account.Email, "User");
+        string token = _jwtHelper != null
+            ? _jwtHelper.GenerateToken(account.Id.ToString(), account.Email, "User")
+            : _jwtTokenService!.CreateToken(account);
+        _logger.LogInformation("Customer logged in (ID: {Id})", account.Id);
 
-        return Ok(MapAccountDto(account, token));
+        return Ok(AccountResponseDto.FromAccount(account, token));
     }
 
     /// <summary>
     /// Fetches the current customer account details by ID to keep the client session fresh with DB changes.
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id, CancellationToken ct = default)
     {
-        var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
+        var account = await _context.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account == null)
         {
             return NotFound(new { error = "الحساب غير موجود" });
         }
 
-        return Ok(MapAccountDto(account));
+        return Ok(AccountResponseDto.FromAccount(account));
     }
 
     /// <summary>
     /// Updates customer account profile information from the client-side profile editor.
     /// Supports updating personal details, children list, and changing profile picture via Cloudinary.
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateProfile(
         int id,
@@ -234,6 +323,11 @@ public class AccountsController : ControllerBase
         IFormFile? avatarFile,
         CancellationToken ct = default)
     {
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
         var existing = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (existing == null)
         {
@@ -242,17 +336,40 @@ public class AccountsController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(firstName)) existing.FirstName = firstName.Trim();
         if (!string.IsNullOrWhiteSpace(lastName)) existing.LastName = lastName.Trim();
-        if (!string.IsNullOrWhiteSpace(email)) existing.Email = email.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            var normalizedEmail = email.Trim().ToLowerInvariant();
+            string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
+            var emailTaken = emailHash != null
+                ? await _context.Accounts.AnyAsync(a => a.Id != id && a.EmailHash == emailHash, ct)
+                : await _context.Accounts.AnyAsync(a => a.Id != id && a.Email.ToLower() == normalizedEmail, ct);
+            if (emailTaken)
+            {
+                return Conflict(new { error = "هذا البريد الإلكتروني مسجل بالفعل." });
+            }
+
+            existing.Email = normalizedEmail;
+            if (emailHash != null)
+            {
+                existing.EmailHash = emailHash;
+            }
+        }
         if (dateOfBirth.HasValue) existing.DateOfBirth = dateOfBirth.Value;
         if (!string.IsNullOrWhiteSpace(gender)) existing.Gender = gender.Trim();
 
         // Upload new profile picture if provided
         if (avatarFile != null && avatarFile.Length > 0)
         {
+            var fileCheck = _fileUploadValidator.ValidateImage(avatarFile);
+            if (!fileCheck.IsValid)
+            {
+                return BadRequest(new { error = fileCheck.ErrorMessage });
+            }
+
             using var stream = avatarFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(avatarFile.FileName, stream),
+                File = new FileDescription(fileCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/avatars"
             };
 
@@ -297,19 +414,40 @@ public class AccountsController : ControllerBase
         await _context.SaveChangesAsync(ct);
         _logger.LogInformation("Profile updated via API for ID {Id}", id);
 
-        return Ok(MapAccountDto(existing));
+        return Ok(AccountResponseDto.FromAccount(existing));
     }
 
     /// <summary>
-    /// Adds a story to the user's owned stories list ("Add to My Library").
+    /// Adds a free story to the user's owned stories list ("Add to My Library").
+    /// Paid stories cannot be self-granted without payment/entitlement.
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPost("{id}/own-story/{storyId}")]
     public async Task<IActionResult> OwnStory(int id, int storyId, CancellationToken ct = default)
     {
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
         var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account == null)
         {
             return NotFound(new { error = "الحساب غير موجود" });
+        }
+
+        var story = await _context.Stories.AsNoTracking().FirstOrDefaultAsync(s => s.Id == storyId, ct);
+        if (story == null)
+        {
+            return NotFound(new { error = "القصة غير موجودة" });
+        }
+
+        if (story.Price > 0)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                error = "لا يمكن إضافة قصة مدفوعة بدون إتمام الدفع"
+            });
         }
 
         account.OwnedStoryIds ??= [];
@@ -333,9 +471,15 @@ public class AccountsController : ControllerBase
     /// <summary>
     /// Activates the monthly SuperKayyem Plus subscription (Direct Demo Activation Mode).
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPost("{id:int}/subscribe")]
     public async Task<IActionResult> Subscribe(int id, CancellationToken ct = default)
     {
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
         SubscribeDto? dto = null;
         if (Request.HasJsonContentType())
         {
@@ -362,11 +506,6 @@ public class AccountsController : ControllerBase
             return NotFound(new { error = "الحساب غير موجود" });
         }
 
-        // [PAYMOB_INTEGRATION_HOOK]
-        // Currently operating in Direct Demo Activation Mode.
-        // Next Phase: Call Paymob Auth -> Order -> PaymentKey API here,
-        // return iframe/wallet redirect URL, and move the activation below into POST /api/payments/paymob-webhook.
-
         account.SubscriptionTier = "Premium";
         account.SubscriptionStartedAt = DateTime.UtcNow;
         account.SubscriptionExpiresAt = DateTime.UtcNow.AddDays(30);
@@ -386,16 +525,22 @@ public class AccountsController : ControllerBase
         return Ok(new
         {
             message = "تم تفعيل اشتراك سوبر قيم بلس بنجاح",
-            account = MapAccountDto(account)
+            account = AccountResponseDto.FromAccount(account)
         });
     }
 
     /// <summary>
     /// Cancels the monthly SuperKayyem Plus subscription while permanently preserving PurchasedStories.
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPost("{id:int}/cancel-subscription")]
     public async Task<IActionResult> CancelSubscription(int id, CancellationToken ct = default)
     {
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
         var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account == null)
         {
@@ -415,16 +560,22 @@ public class AccountsController : ControllerBase
         return Ok(new
         {
             message = "تم إلغاء الاشتراك بنجاح، وستظل قصصك المشتراة متاحة لك دائماً",
-            account = MapAccountDto(account)
+            account = AccountResponseDto.FromAccount(account)
         });
     }
 
     /// <summary>
     /// Purchases a single story permanently for a non-subscribed customer.
     /// </summary>
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPost("{id:int}/purchase-story/{storyId:int}")]
     public async Task<IActionResult> PurchaseStory(int id, int storyId, CancellationToken ct = default)
     {
+        if (!IsAuthorizedOwner(id))
+        {
+            return Forbid();
+        }
+
         var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account == null)
         {
@@ -481,46 +632,8 @@ public class AccountsController : ControllerBase
         return Ok(new
         {
             message = "تم شراء القصة بنجاح وإضافتها إلى مكتبتك الدائمة",
-            account = MapAccountDto(account)
+            account = AccountResponseDto.FromAccount(account)
         });
-    }
-
-    private static object MapAccountDto(Account account, string? token = null)
-    {
-        var purchasedStories = account.PurchasedStories ?? [];
-        var purchasedStoryIds = purchasedStories.Select(p => p.StoryId).Distinct().ToList();
-
-        return new
-        {
-            id = account.Id,
-            firstName = account.FirstName,
-            lastName = account.LastName,
-            email = account.Email,
-            dateOfBirth = account.DateOfBirth,
-            gender = account.Gender,
-            profilePictureUrl = account.ProfilePictureUrl,
-            avatarUrl = account.AvatarUrl,
-            ownedStoryIds = account.OwnedStoryIds ?? [],
-            purchasedStories = purchasedStories.Select(p => new
-            {
-                storyId = p.StoryId,
-                storyTitle = p.StoryTitle,
-                pricePaid = p.PricePaid,
-                purchasedAt = p.PurchasedAt
-            }).ToList(),
-            purchasedStoryIds,
-            children = account.Children ?? [],
-            subscriptionTier = string.IsNullOrWhiteSpace(account.SubscriptionTier) ? "Free" : account.SubscriptionTier,
-            subscriptionStartedAt = account.SubscriptionStartedAt,
-            subscriptionExpiresAt = account.SubscriptionExpiresAt,
-            subscriptionPricePaid = account.SubscriptionPricePaid,
-            isPremiumActive = account.IsPremiumActive,
-            createdAt = account.CreatedAt,
-            isDeleted = account.IsDeleted,
-            isUpdated = account.IsUpdated,
-            updatedAt = account.UpdatedAt,
-            token
-        };
     }
 
     private static void SyncSampleAccount(Account account)
@@ -544,6 +657,15 @@ public class AccountsController : ControllerBase
             sampleAccount.UpdatedAt = account.UpdatedAt;
         }
     }
+
+    private bool IsAuthorizedOwner(int routeAccountId)
+    {
+        string? subValue = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(subValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tokenAccountId)
+            && tokenAccountId > 0
+            && tokenAccountId == routeAccountId;
+    }
 }
 
 public class LoginDto
@@ -556,4 +678,50 @@ public class SubscribeDto
 {
     public string? PaymentMethod { get; set; }
     public string? PromoCode { get; set; }
+}
+
+public sealed class AccountResponseDto
+{
+    public int Id { get; init; }
+    public string FirstName { get; init; } = string.Empty;
+    public string LastName { get; init; } = string.Empty;
+    public string Email { get; init; } = string.Empty;
+    public DateTime DateOfBirth { get; init; }
+    public string Gender { get; init; } = string.Empty;
+    public string? ProfilePictureUrl { get; init; }
+    public List<int> OwnedStoryIds { get; init; } = [];
+    public List<Child> Children { get; init; } = [];
+    public List<StoryPurchaseRecord> PurchasedStories { get; init; } = [];
+    public List<int> PurchasedStoryIds { get; init; } = [];
+    public string SubscriptionTier { get; init; } = "Free";
+    public DateTime? SubscriptionStartedAt { get; init; }
+    public DateTime? SubscriptionExpiresAt { get; init; }
+    public decimal SubscriptionPricePaid { get; init; }
+    public bool IsPremiumActive { get; init; }
+    public string? Token { get; init; }
+
+    public static AccountResponseDto FromAccount(Account account, string? token = null)
+    {
+        var purchasedStories = account.PurchasedStories ?? [];
+        return new AccountResponseDto
+        {
+            Id = account.Id,
+            FirstName = account.FirstName,
+            LastName = account.LastName,
+            Email = account.Email,
+            DateOfBirth = account.DateOfBirth,
+            Gender = account.Gender,
+            ProfilePictureUrl = account.ProfilePictureUrl,
+            OwnedStoryIds = account.OwnedStoryIds ?? [],
+            Children = account.Children ?? [],
+            PurchasedStories = purchasedStories,
+            PurchasedStoryIds = purchasedStories.Select(p => p.StoryId).Distinct().ToList(),
+            SubscriptionTier = string.IsNullOrWhiteSpace(account.SubscriptionTier) ? "Free" : account.SubscriptionTier,
+            SubscriptionStartedAt = account.SubscriptionStartedAt,
+            SubscriptionExpiresAt = account.SubscriptionExpiresAt,
+            SubscriptionPricePaid = account.SubscriptionPricePaid,
+            IsPremiumActive = account.IsPremiumActive,
+            Token = token
+        };
+    }
 }

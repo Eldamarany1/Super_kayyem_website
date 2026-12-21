@@ -14,7 +14,7 @@ const PRESET_AVATARS = [
 ];
 
 export function ProfilePage() {
-  const { user, updateUser, logout } = useAuth();
+  const { user, token, updateUser, logout } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -134,6 +134,7 @@ export function ProfilePage() {
 
       const res = await fetch(`/api/accounts/${user.id}`, {
         method: 'PUT',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: formData,
       });
 

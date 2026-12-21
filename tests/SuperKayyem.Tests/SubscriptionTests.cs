@@ -37,11 +37,20 @@ namespace SuperKayyem.Tests
             return controller;
         }
 
-        private static AccountsController CreateAccountsController(SuperKayyemDbContext context, string? jsonBody = null)
+        private static AccountsController CreateAccountsController(SuperKayyemDbContext context, string? jsonBody = null, int? authenticatedAccountId = null)
         {
             var cloudinary = new Cloudinary(new CloudinaryDotNet.Account("test", "test", "test"));
             var controller = new AccountsController(context, Mock.Of<ILogger<AccountsController>>(), cloudinary);
             var httpContext = new DefaultHttpContext();
+
+            if (authenticatedAccountId.HasValue)
+            {
+                var identity = new System.Security.Claims.ClaimsIdentity(new[]
+                {
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, authenticatedAccountId.Value.ToString())
+                }, "Bearer");
+                httpContext.User = new System.Security.Claims.ClaimsPrincipal(identity);
+            }
 
             if (jsonBody != null)
             {
@@ -234,7 +243,7 @@ namespace SuperKayyem.Tests
             });
             await context.SaveChangesAsync();
 
-            var controller = CreateAccountsController(context, "{\"paymentMethod\":\"demo\",\"promoCode\":\"LAUNCH25\"}");
+            var controller = CreateAccountsController(context, "{\"paymentMethod\":\"demo\",\"promoCode\":\"LAUNCH25\"}", authenticatedAccountId: 1001);
             var before = DateTime.UtcNow;
 
             var result = await controller.Subscribe(1001);
@@ -248,7 +257,7 @@ namespace SuperKayyem.Tests
             Assert.NotNull(saved.SubscriptionExpiresAt);
             Assert.True(saved.SubscriptionExpiresAt!.Value > before.AddDays(29));
 
-            using var json = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
             var accountEl = json.RootElement.GetProperty("account");
             Assert.Equal("Premium", accountEl.GetProperty("subscriptionTier").GetString());
             Assert.True(accountEl.GetProperty("isPremiumActive").GetBoolean());
@@ -288,7 +297,7 @@ namespace SuperKayyem.Tests
             });
             await context.SaveChangesAsync();
 
-            var controller = CreateAccountsController(context);
+            var controller = CreateAccountsController(context, authenticatedAccountId: 1002);
 
             var result = await controller.CancelSubscription(1002);
 
@@ -303,7 +312,7 @@ namespace SuperKayyem.Tests
             Assert.Equal(40m, saved.PurchasedStories[0].PricePaid);
             Assert.Contains(201, saved.OwnedStoryIds!);
 
-            using var json = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
             var accountEl = json.RootElement.GetProperty("account");
             Assert.Equal("Free", accountEl.GetProperty("subscriptionTier").GetString());
             Assert.False(accountEl.GetProperty("isPremiumActive").GetBoolean());
@@ -338,7 +347,7 @@ namespace SuperKayyem.Tests
             });
             await context.SaveChangesAsync();
 
-            var controller = CreateAccountsController(context);
+            var controller = CreateAccountsController(context, authenticatedAccountId: 1003);
 
             var firstPurchase = await controller.PurchaseStory(1003, 301);
             Assert.IsType<OkObjectResult>(firstPurchase);
@@ -385,7 +394,7 @@ namespace SuperKayyem.Tests
             });
             await context.SaveChangesAsync();
 
-            var controller = CreateAccountsController(context);
+            var controller = CreateAccountsController(context, authenticatedAccountId: 1004);
 
             var result = await controller.PurchaseStory(1004, 302);
 
@@ -421,7 +430,7 @@ namespace SuperKayyem.Tests
             });
             await context.SaveChangesAsync();
 
-            var controller = CreateAccountsController(context);
+            var controller = CreateAccountsController(context, authenticatedAccountId: 1005);
 
             var result = await controller.PurchaseStory(1005, 303);
 

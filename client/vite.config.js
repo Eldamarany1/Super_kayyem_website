@@ -8,7 +8,6 @@ export default defineConfig({
   root: fs.realpathSync(process.cwd()),
   server: {
     port: 3000,
-    allowedHosts: ['unpromptly-unrustic-albert.ngrok-free.dev'],
     proxy: {
       '/api': {
         target: 'http://localhost:5080',

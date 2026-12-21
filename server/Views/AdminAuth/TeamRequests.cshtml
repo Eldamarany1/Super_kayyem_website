@@ -55,7 +55,6 @@
                         <th>#</th>
                         <th>الاسم الكامل</th>
                         <th>البريد الإلكتروني</th>
-                        <th>كلمة المرور</th>
                         <th>تاريخ الطلب</th>
                         <th class="text-center">قرار قائد الفريق</th>
                     </tr>
@@ -67,20 +66,6 @@
                             <td class="fw-bold">#@req.Id</td>
                             <td class="fw-semibold">@req.FullName</td>
                             <td dir="ltr" class="text-end text-info">@req.Email</td>
-                            <td>
-                                @if (PasswordHasherHelper.IsHashed(req.Password))
-                                {
-                                    <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
-                                        مشفر (PBKDF2-SHA256)
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
-                                        غير مشفر (Plaintext)
-                                    </span>
-                                }
-                            </td>
                             <td class="text-secondary small">@req.RequestedAt.ToString("yyyy-MM-dd hh:mm tt")</td>
                             <td class="text-center">
                                 <div class="d-inline-flex gap-2">
@@ -121,7 +106,6 @@
                     <th>الاسم الكامل</th>
                     <th>البريد الإلكتروني</th>
                     <th>الدور</th>
-                    <th>كلمة المرور</th>
                     <th>تاريخ الاعتماد</th>
                     <th class="text-center">إدارة الصلاحية وكلمة المرور</th>
                 </tr>
@@ -141,20 +125,6 @@
                             else
                             {
                                 <span class="badge bg-secondary">مشرف (Admin)</span>
-                            }
-                        </td>
-                        <td>
-                            @if (PasswordHasherHelper.IsHashed(user.Password))
-                            {
-                                <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
-                                    مشفر (PBKDF2-SHA256)
-                                </span>
-                            }
-                            else
-                            {
-                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
-                                    غير مشفر (Plaintext)
-                                </span>
                             }
                         </td>
                         <td class="text-secondary small">
@@ -214,7 +184,6 @@
                         <th>الاسم الكامل</th>
                         <th>البريد الإلكتروني</th>
                         <th>الدور</th>
-                        <th>كلمة المرور</th>
                         <th>الحالة</th>
                         <th>تاريخ الإجراء</th>
                         <th class="text-center">إعادة التفعيل</th>
@@ -228,20 +197,6 @@
                             <td class="fw-semibold">@user.FullName</td>
                             <td dir="ltr" class="text-end text-info">@user.Email</td>
                             <td><span class="badge bg-secondary">@user.Role</span></td>
-                            <td>
-                                @if (PasswordHasherHelper.IsHashed(user.Password))
-                                {
-                                    <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 px-2 py-1">
-                                        مشفر (PBKDF2-SHA256)
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25 px-2 py-1">
-                                        غير مشفر (Plaintext)
-                                    </span>
-                                }
-                            </td>
                             <td>
                                 @if (user.Status == "Revoked")
                                 {
