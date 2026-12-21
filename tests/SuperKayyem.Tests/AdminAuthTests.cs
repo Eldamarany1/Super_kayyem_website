@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using SuperKayyem.Controllers;
@@ -88,21 +90,35 @@ namespace SuperKayyem.Tests
             controller.Url = urlHelperMock.Object;
         }
 
+        private static IConfiguration CreateSeedConfig(string email = AdminUserSeedData.SuperAdminEmail, string password = "TestSeed#StrongPassword1")
+        {
+            return new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["SeedAdmin:Email"] = email,
+                    ["SeedAdmin:Password"] = password
+                })
+                .Build();
+        }
+
         [Fact]
         public async Task Seeder_Should_Create_SuperAdmin_When_Database_Is_Empty()
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Seeder_Should_Create_SuperAdmin_When_Database_Is_Empty));
+            const string seedPass = "TestSeed#StrongPassword1";
+            var config = CreateSeedConfig(AdminUserSeedData.SuperAdminEmail, seedPass);
 
             // Act
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: config);
 
             // Assert
-            var leader = await context.AdminUsers.FirstOrDefaultAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail);
+            var leader = await context.AdminUsers.FirstOrDefaultAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail.ToLowerInvariant());
             Assert.NotNull(leader);
             Assert.Equal("SuperAdmin", leader.Role);
             Assert.Equal("Approved", leader.Status);
-            Assert.Equal(AdminUserSeedData.SuperAdminPassword, leader.Password);
+            Assert.NotEqual(seedPass, leader.Password);
+            Assert.Equal(PasswordVerificationResult.Success, new PasswordHasher<AdminUser>().VerifyHashedPassword(leader, leader.Password, seedPass));
             Assert.Equal(1, leader.Id);
         }
 
@@ -111,18 +127,19 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Seeder_Should_Restore_Role_And_Status_If_Modified));
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            var config = CreateSeedConfig();
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: config);
 
-            var leader = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail);
+            var leader = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail.ToLowerInvariant());
             leader.Role = "Admin";
             leader.Status = "Revoked";
             await context.SaveChangesAsync();
 
             // Act
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: config);
 
             // Assert
-            var refreshed = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail);
+            var refreshed = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail.ToLowerInvariant());
             Assert.Equal("SuperAdmin", refreshed.Role);
             Assert.Equal("Approved", refreshed.Status);
         }
@@ -259,15 +276,16 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_Should_Reject_Pending_Status));
-            context.AdminUsers.Add(new AdminUser
+            var pendingUser = new AdminUser
             {
                 Id = 2,
                 FullName = "عضو معلق",
                 Email = "pending@example.com",
-                Password = "Pass12345",
                 Role = "Admin",
                 Status = "Pending"
-            });
+            };
+            pendingUser.Password = new PasswordHasher<AdminUser>().HashPassword(pendingUser, "Pass12345");
+            context.AdminUsers.Add(pendingUser);
             await context.SaveChangesAsync();
 
             var controller = new AdminAuthController(context);
@@ -292,15 +310,16 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_Should_Reject_Revoked_Status));
-            context.AdminUsers.Add(new AdminUser
+            var revokedUser = new AdminUser
             {
                 Id = 3,
                 FullName = "عضو مسحوب الصلاحية",
                 Email = "revoked@example.com",
-                Password = "Pass12345",
                 Role = "Admin",
                 Status = "Revoked"
-            });
+            };
+            revokedUser.Password = new PasswordHasher<AdminUser>().HashPassword(revokedUser, "Pass12345");
+            context.AdminUsers.Add(revokedUser);
             await context.SaveChangesAsync();
 
             var controller = new AdminAuthController(context);
@@ -326,15 +345,16 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_Should_Reject_Rejected_Status));
-            context.AdminUsers.Add(new AdminUser
+            var rejectedUser = new AdminUser
             {
                 Id = 4,
                 FullName = "عضو مرفوض",
                 Email = "rejected@example.com",
-                Password = "Pass12345",
                 Role = "Admin",
                 Status = "Rejected"
-            });
+            };
+            rejectedUser.Password = new PasswordHasher<AdminUser>().HashPassword(rejectedUser, "Pass12345");
+            context.AdminUsers.Add(rejectedUser);
             await context.SaveChangesAsync();
 
             var controller = new AdminAuthController(context);
@@ -360,13 +380,15 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_Should_Allow_Approved_SuperAdmin_And_Redirect));
-            var controller = new AdminAuthController(context);
+            const string seedPass = "TestSeed#StrongPassword1";
+            var config = CreateSeedConfig(AdminUserSeedData.SuperAdminEmail, seedPass);
+            var controller = new AdminAuthController(context, configuration: config);
             SetupController(controller);
 
             var model = new AdminLoginViewModel
             {
                 Email = AdminUserSeedData.SuperAdminEmail,
-                Password = AdminUserSeedData.SuperAdminPassword
+                Password = seedPass
             };
 
             // Act
@@ -383,6 +405,8 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_Should_SignIn_Specifically_To_AdminCookie_Scheme_And_Not_Duplicate));
+            const string seedPass = "TestSeed#StrongPassword1";
+            var config = CreateSeedConfig(AdminUserSeedData.SuperAdminEmail, seedPass);
             var authServiceMock = new Mock<IAuthenticationService>();
             authServiceMock
                 .Setup(a => a.SignInAsync(It.IsAny<HttpContext>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(), It.IsAny<AuthenticationProperties>()))
@@ -398,7 +422,7 @@ namespace SuperKayyem.Tests
                 RequestServices = serviceProvider
             };
 
-            var controller = new AdminAuthController(context);
+            var controller = new AdminAuthController(context, configuration: config);
             controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
             controller.TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>());
             var urlHelperMock = new Mock<IUrlHelper>();
@@ -408,7 +432,7 @@ namespace SuperKayyem.Tests
             var model = new AdminLoginViewModel
             {
                 Email = AdminUserSeedData.SuperAdminEmail,
-                Password = AdminUserSeedData.SuperAdminPassword
+                Password = seedPass
             };
 
             // Act
@@ -652,7 +676,7 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(AdminAuthController_Should_Not_Allow_Revoking_SuperAdmin));
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: CreateSeedConfig());
             var superAdmin = await context.AdminUsers.FirstAsync(u => u.Role == "SuperAdmin");
 
             var controller = new AdminAuthController(context);
@@ -750,28 +774,33 @@ namespace SuperKayyem.Tests
         }
 
         [Fact]
-        public async Task Seeder_Should_Update_Password_And_Name_When_Changed_In_Code()
+        public async Task Seeder_Should_Preserve_Existing_Password_And_Not_Overwrite()
         {
             // Arrange
-            using var context = CreateInMemoryContext(nameof(Seeder_Should_Update_Password_And_Name_When_Changed_In_Code));
-            context.AdminUsers.Add(new AdminUser
+            using var context = CreateInMemoryContext(nameof(Seeder_Should_Preserve_Existing_Password_And_Not_Overwrite));
+            var hasher = new PasswordHasher<AdminUser>();
+            var existingUser = new AdminUser
             {
                 Id = 1,
                 FullName = "Old Display Name",
-                Email = AdminUserSeedData.SuperAdminEmail,
-                Password = "OldPassword999",
+                Email = AdminUserSeedData.SuperAdminEmail.ToLowerInvariant(),
                 Role = "SuperAdmin",
                 Status = "Approved"
-            });
+            };
+            existingUser.Password = hasher.HashPassword(existingUser, "ExistingAdmin#Pass999");
+            var originalHash = existingUser.Password;
+            context.AdminUsers.Add(existingUser);
             await context.SaveChangesAsync();
 
-            // Act
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            var config = CreateSeedConfig(AdminUserSeedData.SuperAdminEmail, "DifferentSeed#Pass123");
 
-            // Assert - credentials synchronized to constants
-            var refreshed = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail);
-            Assert.Equal(AdminUserSeedData.SuperAdminPassword, refreshed.Password);
-            Assert.Equal(AdminUserSeedData.SuperAdminDisplayName, refreshed.FullName);
+            // Act
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: config);
+
+            // Assert - existing password hash must NOT be overwritten
+            var refreshed = await context.AdminUsers.FirstAsync(u => u.Email == AdminUserSeedData.SuperAdminEmail.ToLowerInvariant());
+            Assert.Equal(originalHash, refreshed.Password);
+            Assert.Equal(PasswordVerificationResult.Success, hasher.VerifyHashedPassword(refreshed, refreshed.Password, "ExistingAdmin#Pass999"));
         }
 
         [Fact]
@@ -845,7 +874,7 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(AdminAuthController_RevokeAccess_Should_Set_ErrorMessage_When_Target_Is_SuperAdmin));
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: CreateSeedConfig());
             var superAdmin = await context.AdminUsers.FirstAsync(u => u.Role == "SuperAdmin");
 
             var controller = new AdminAuthController(context);
@@ -866,7 +895,7 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(AdminAuthController_RejectRequest_Should_Set_ErrorMessage_When_Target_Is_SuperAdmin));
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: CreateSeedConfig());
             var superAdmin = await context.AdminUsers.FirstAsync(u => u.Role == "SuperAdmin");
 
             var controller = new AdminAuthController(context);
@@ -939,15 +968,17 @@ namespace SuperKayyem.Tests
         {
             // Arrange
             using var context = CreateInMemoryContext(nameof(Login_POST_Should_Not_Redirect_To_AdminAuth_ReturnUrl));
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context);
+            const string seedPass = "TestSeed#StrongPassword1";
+            var config = CreateSeedConfig(AdminUserSeedData.SuperAdminEmail, seedPass);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(context, configuration: config);
 
-            var controller = new AdminAuthController(context);
+            var controller = new AdminAuthController(context, configuration: config);
             SetupController(controller);
 
             var model = new AdminLoginViewModel
             {
                 Email = AdminUserSeedData.SuperAdminEmail,
-                Password = AdminUserSeedData.SuperAdminPassword
+                Password = seedPass
             };
 
             // Act - circular returnUrl pointing to /AdminAuth/Login
@@ -1077,14 +1108,15 @@ namespace SuperKayyem.Tests
             // 1. Test Public API GetAll
             var apiGetAll = await controller.GetAll();
             var okResult = Assert.IsType<OkObjectResult>(apiGetAll.Result);
-            var apiStories = Assert.IsAssignableFrom<IEnumerable<Story>>(okResult.Value);
+            var apiStories = Assert.IsAssignableFrom<IEnumerable<PublicStoryDto>>(okResult.Value);
             Assert.Single(apiStories);
 
             // 2. Test Public API GetById
             var apiGetById = await controller.GetById(1);
             var okByIdResult = Assert.IsType<OkObjectResult>(apiGetById);
-            var singleStory = Assert.IsType<Story>(okByIdResult.Value);
+            var singleStory = Assert.IsType<PublicStoryDto>(okByIdResult.Value);
             Assert.Equal(1, singleStory.Id);
+            Assert.Null(singleStory.PdfUrl);
 
             // 3. Test MVC View Index
             var mvcIndex = await controller.Index();
@@ -1145,7 +1177,8 @@ namespace SuperKayyem.Tests
             Assert.Equal(nameof(AdminAuthController.TeamRequests), redirectResult.ActionName);
 
             var updatedUser = await context.AdminUsers.FirstAsync(u => u.Id == 30);
-            Assert.Equal("BrandNewPassword123", updatedUser.Password);
+            Assert.NotEqual("BrandNewPassword123", updatedUser.Password);
+            Assert.Equal(PasswordVerificationResult.Success, new PasswordHasher<AdminUser>().VerifyHashedPassword(updatedUser, updatedUser.Password, "BrandNewPassword123"));
             Assert.NotNull(controller.TempData["SuccessMessage"]);
         }
 
@@ -1181,7 +1214,7 @@ namespace SuperKayyem.Tests
             var viewResult = Assert.IsType<ViewResult>(getProfileResult);
             var profileModel = Assert.IsType<AdminProfileViewModel>(viewResult.Model);
             Assert.Equal(55, profileModel.Id);
-            Assert.Equal("OldPassword2", profileModel.Password);
+            Assert.True(string.IsNullOrEmpty(profileModel.Password));
 
             // 2. POST Profile with new password and updated name
             var updateModel = new AdminProfileViewModel
@@ -1198,7 +1231,8 @@ namespace SuperKayyem.Tests
 
             var userInDb = await context.AdminUsers.FirstAsync(u => u.Id == 55);
             Assert.Equal("مشرف عادي محدث", userInDb.FullName);
-            Assert.Equal("SuperSecureNewPassword456", userInDb.Password);
+            Assert.NotEqual("SuperSecureNewPassword456", userInDb.Password);
+            Assert.Equal(PasswordVerificationResult.Success, new PasswordHasher<AdminUser>().VerifyHashedPassword(userInDb, userInDb.Password, "SuperSecureNewPassword456"));
         }
 
         [Fact]
@@ -1241,7 +1275,8 @@ namespace SuperKayyem.Tests
             Assert.Equal(nameof(AccountController.AccountList), redirectResult.ActionName);
 
             var accountInDb = await context.Accounts.FirstAsync(a => a.Id == 77);
-            Assert.Equal("NewUpdatedPassword888", accountInDb.Password);
+            Assert.NotEqual("NewUpdatedPassword888", accountInDb.Password);
+            Assert.Equal(PasswordVerificationResult.Success, new PasswordHasher<Account>().VerifyHashedPassword(accountInDb, accountInDb.Password, "NewUpdatedPassword888"));
         }
 
         [Fact]
@@ -1339,7 +1374,8 @@ namespace SuperKayyem.Tests
             var userInDb = await context.AdminUsers.FirstAsync(u => u.Id == 60);
             Assert.Equal("fixed@example.com", userInDb.Email);
             Assert.Equal("مشرف منتظم جديد", userInDb.FullName);
-            Assert.Equal("NewPass123", userInDb.Password);
+            Assert.NotEqual("NewPass123", userInDb.Password);
+            Assert.Equal(PasswordVerificationResult.Success, new PasswordHasher<AdminUser>().VerifyHashedPassword(userInDb, userInDb.Password, "NewPass123"));
         }
 
         [Fact]
@@ -1478,10 +1514,15 @@ namespace SuperKayyem.Tests
 
             var cloudinary = new CloudinaryDotNet.Cloudinary(new CloudinaryDotNet.Account("test", "test", "test"));
             var controller = new StoriesController(context, Mock.Of<Microsoft.Extensions.Logging.ILogger<StoriesController>>(), cloudinary);
-            SetupController(controller);
+            var customer10 = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub, "10"),
+                new Claim(ClaimTypes.Role, "Customer")
+            }, "Bearer"));
+            SetupController(controller, customer10);
 
-            // Act 1: Initial rating of 5 stars
-            var result1 = await controller.RateStory(50, new RateStoryDto { AccountId = 10, Rating = 5 });
+            // Act 1: Initial rating of 5 stars (AccountId in DTO is ignored in favor of JWT claim)
+            var result1 = await controller.RateStory(50, new RateStoryDto { AccountId = 999, Rating = 5 });
             var okResult1 = Assert.IsType<OkObjectResult>(result1);
             using (var doc1 = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(okResult1.Value)))
             {
@@ -1489,12 +1530,12 @@ namespace SuperKayyem.Tests
                 Assert.Equal(1, doc1.RootElement.GetProperty("ratingsCount").GetInt32());
             }
 
-            // Verify account now owns story
+            // F-14: Rating MUST NOT modify OwnedStoryIds
             var account = await context.Accounts.FirstAsync(a => a.Id == 10);
-            Assert.Contains(50, account.OwnedStoryIds!);
+            Assert.DoesNotContain(50, account.OwnedStoryIds!);
 
             // Act 2: Update existing rating to 4 stars
-            var result2 = await controller.RateStory(50, new RateStoryDto { AccountId = 10, Score = 4 });
+            var result2 = await controller.RateStory(50, new RateStoryDto { Score = 4 });
             var okResult2 = Assert.IsType<OkObjectResult>(result2);
             using (var doc2 = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(okResult2.Value)))
             {
@@ -1502,8 +1543,14 @@ namespace SuperKayyem.Tests
                 Assert.Equal(1, doc2.RootElement.GetProperty("ratingsCount").GetInt32());
             }
 
-            // Act 3: Another account rates 2 stars
-            var result3 = await controller.RateStory(50, new RateStoryDto { AccountId = 20, Score = 2 });
+            // Act 3: Another authenticated account (20) rates 2 stars
+            var customer20 = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub, "20"),
+                new Claim(ClaimTypes.Role, "Customer")
+            }, "Bearer"));
+            SetupController(controller, customer20);
+            var result3 = await controller.RateStory(50, new RateStoryDto { Score = 2 });
             var okResult3 = Assert.IsType<OkObjectResult>(result3);
             using (var doc3 = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(okResult3.Value)))
             {
@@ -1526,7 +1573,12 @@ namespace SuperKayyem.Tests
 
             var cloudinary = new CloudinaryDotNet.Cloudinary(new CloudinaryDotNet.Account("test", "test", "test"));
             var controller = new StoriesController(context, Mock.Of<Microsoft.Extensions.Logging.ILogger<StoriesController>>(), cloudinary);
-            SetupController(controller);
+            var customer1 = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub, "1"),
+                new Claim(ClaimTypes.Role, "Customer")
+            }, "Bearer"));
+            SetupController(controller, customer1);
 
             // Act & Assert: score 0
             var res0 = await controller.RateStory(60, new RateStoryDto { AccountId = 1, Rating = 0 });

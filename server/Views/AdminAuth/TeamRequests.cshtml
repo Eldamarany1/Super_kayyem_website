@@ -55,7 +55,6 @@
                         <th>#</th>
                         <th>الاسم الكامل</th>
                         <th>البريد الإلكتروني</th>
-                        <th>كلمة المرور</th>
                         <th>تاريخ الطلب</th>
                         <th class="text-center">قرار قائد الفريق</th>
                     </tr>
@@ -67,13 +66,6 @@
                             <td class="fw-bold">#@req.Id</td>
                             <td class="fw-semibold">@req.FullName</td>
                             <td dir="ltr" class="text-end text-info">@req.Email</td>
-                            <td>
-                                <span id="pass-pending-@req.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-2"
-                                        onclick="toggleAdminPassword('pass-pending-@req.Id', '@req.Password', this)">
-                                    عرض
-                                </button>
-                            </td>
                             <td class="text-secondary small">@req.RequestedAt.ToString("yyyy-MM-dd hh:mm tt")</td>
                             <td class="text-center">
                                 <div class="d-inline-flex gap-2">
@@ -114,7 +106,6 @@
                     <th>الاسم الكامل</th>
                     <th>البريد الإلكتروني</th>
                     <th>الدور</th>
-                    <th>كلمة المرور</th>
                     <th>تاريخ الاعتماد</th>
                     <th class="text-center">إدارة الصلاحية وكلمة المرور</th>
                 </tr>
@@ -135,15 +126,6 @@
                             {
                                 <span class="badge bg-secondary">مشرف (Admin)</span>
                             }
-                        </td>
-                        <td>
-                            <div class="d-inline-flex align-items-center gap-1">
-                                <span id="pass-approved-@user.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1"
-                                        onclick="toggleAdminPassword('pass-approved-@user.Id', '@user.Password', this)">
-                                    عرض
-                                </button>
-                            </div>
                         </td>
                         <td class="text-secondary small">
                             @(user.ReviewedAt?.ToString("yyyy-MM-dd hh:mm tt") ?? user.RequestedAt.ToString("yyyy-MM-dd hh:mm tt"))
@@ -202,7 +184,6 @@
                         <th>الاسم الكامل</th>
                         <th>البريد الإلكتروني</th>
                         <th>الدور</th>
-                        <th>كلمة المرور</th>
                         <th>الحالة</th>
                         <th>تاريخ الإجراء</th>
                         <th class="text-center">إعادة التفعيل</th>
@@ -216,13 +197,6 @@
                             <td class="fw-semibold">@user.FullName</td>
                             <td dir="ltr" class="text-end text-info">@user.Email</td>
                             <td><span class="badge bg-secondary">@user.Role</span></td>
-                            <td>
-                                <span id="pass-inactive-@user.Id" class="font-monospace text-light">••••••••</span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1"
-                                        onclick="toggleAdminPassword('pass-inactive-@user.Id', '@user.Password', this)">
-                                    عرض
-                                </button>
-                            </td>
                             <td>
                                 @if (user.Status == "Revoked")
                                 {
@@ -286,17 +260,6 @@
 </div>
 
 <script>
-    function toggleAdminPassword(elementId, realPassword, btn) {
-        var el = document.getElementById(elementId);
-        if (el.textContent === '••••••••') {
-            el.textContent = realPassword;
-            btn.textContent = 'إخفاء';
-        } else {
-            el.textContent = '••••••••';
-            btn.textContent = 'عرض';
-        }
-    }
-
     function toggleInputVisibility(inputId, btn) {
         var input = document.getElementById(inputId);
         if (input.type === 'password') {

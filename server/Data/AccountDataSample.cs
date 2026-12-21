@@ -6,6 +6,8 @@
 
 namespace SuperKayyem.Data;
 
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Identity;
 using SuperKayyem.Models;
 
 /// <summary>
@@ -30,7 +32,10 @@ public static class AccountSeedData
 
     public static List<Account> BuildSampleAccounts()
     {
-        return new List<Account>
+        var hasher = new PasswordHasher<Account>();
+        string sampleSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+
+        var accounts = new List<Account>
         {
             // Account 1: Ahmed El-Shinawy — customer with two children
             new Account
@@ -39,7 +44,7 @@ public static class AccountSeedData
                 FirstName = "أحمد",
                 LastName = "الشناوي",
                 Email = "ahmed.elshinawy@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1988, 5, 14),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80",
@@ -64,7 +69,7 @@ public static class AccountSeedData
                 FirstName = "سارة",
                 LastName = "محمود",
                 Email = "sara.mahmoud@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1992, 11, 23),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80",
@@ -86,7 +91,7 @@ public static class AccountSeedData
                 FirstName = "كريم",
                 LastName = "عبد العزيز",
                 Email = "karim.abdelaziz@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1985, 3, 10),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&q=80",
@@ -111,7 +116,7 @@ public static class AccountSeedData
                 FirstName = "منى",
                 LastName = "النجار",
                 Email = "mona.elnaggar@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1995, 8, 19),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=200&q=80",
@@ -134,7 +139,7 @@ public static class AccountSeedData
                 FirstName = "طارق",
                 LastName = "السيد",
                 Email = "tarek.elsayed@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1990, 1, 5),
                 Gender = "ذكر",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
@@ -159,7 +164,7 @@ public static class AccountSeedData
                 FirstName = "ريهام",
                 LastName = "حسن",
                 Email = "reham.hassan@example.com",
-                Password = "password123",
+                Password = string.Empty,
                 DateOfBirth = new DateTime(1993, 7, 30),
                 Gender = "أنثى",
                 ProfilePictureUrl = "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
@@ -172,5 +177,12 @@ public static class AccountSeedData
                 Children = new List<Child>() // No children
             }
         };
+
+        foreach (var account in accounts)
+        {
+            account.Password = hasher.HashPassword(account, sampleSecret);
+        }
+
+        return accounts;
     }
 }

@@ -74,12 +74,12 @@
                     </div>
 
                     <div class="mb-4">
-                        <label asp-for="Password" class="form-label text-secondary small">كلمة المرور الحالية / تعيين كلمة مرور جديدة</label>
+                        <label asp-for="Password" class="form-label text-secondary small">تعيين كلمة مرور جديدة (اختياري)</label>
                         <div class="input-group">
-                            <input asp-for="Password" id="profilePasswordInput" type="password" value="@Model.Password" class="form-control bg-dark text-light border-secondary border-opacity-50" minlength="6" placeholder="أدخل كلمة مرور جديدة للتعديل..." />
+                            <input asp-for="Password" id="profilePasswordInput" type="password" value="" autocomplete="new-password" class="form-control bg-dark text-light border-secondary border-opacity-50" minlength="6" placeholder="أدخل كلمة مرور جديدة للتعديل..." />
                             <button type="button" class="btn btn-outline-secondary" onclick="toggleInputPass('profilePasswordInput', this)">عرض</button>
                         </div>
-                        <small class="text-secondary" style="font-size: 0.78rem;">اترك الحقل كما هو إذا كنت لا ترغب بتغيير كلمة المرور، أو اكتب كلمة المرور الجديدة (6 أحرف على الأقل).</small>
+                        <small class="text-secondary" style="font-size: 0.78rem;">اترك الحقل فارغاً إذا كنت لا ترغب بتغيير كلمة المرور، أو اكتب كلمة المرور الجديدة (6 أحرف على الأقل).</small>
                         <span asp-validation-for="Password" class="text-danger small"></span>
                     </div>
 

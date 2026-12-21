@@ -1,26 +1,38 @@
 namespace SuperKayyem.Controllers;
 
+using System.Security.Claims;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security.Files;
+using SuperKayyem.Security.Pdf;
 
 public class StoriesController : Controller
 {
     private readonly SuperKayyemDbContext _context;
     private readonly ILogger<StoriesController> _logger;
     private readonly Cloudinary _cloudinary;
+    private readonly IStoryPdfService? _storyPdfService;
+    private readonly IFileUploadValidator _fileUploadValidator;
 
-    public StoriesController(SuperKayyemDbContext context, ILogger<StoriesController> logger, Cloudinary cloudinary)
+    public StoriesController(
+        SuperKayyemDbContext context,
+        ILogger<StoriesController> logger,
+        Cloudinary cloudinary,
+        IStoryPdfService? storyPdfService = null,
+        IFileUploadValidator? fileUploadValidator = null)
     {
         _context = context;
         _logger = logger;
         _cloudinary = cloudinary;
+        _storyPdfService = storyPdfService;
+        _fileUploadValidator = fileUploadValidator ?? new FileUploadValidator();
     }
 
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -31,9 +43,9 @@ public class StoriesController : Controller
             {
                 ViewBag.PendingRequestsCount = await _context.AdminUsers.CountAsync(u => u.Status == "Pending");
             }
-            catch
+            catch (Exception ex)
             {
-                // Fallback
+                _logger.LogWarning(ex, "Failed to query pending admin requests count.");
             }
         }
         await base.OnActionExecutionAsync(context, next);
@@ -85,7 +97,7 @@ public class StoriesController : Controller
             await _context.SaveChangesAsync(ct);
         }
 
-        return Ok(stories);
+        return Ok(stories.Select(ToPublicStoryDto).ToList());
     }
 
     // GET: /api/stories/{id}
@@ -101,11 +113,11 @@ public class StoriesController : Controller
             return NotFound(new { error = "Story not found" });
         }
 
-        return Ok(story);
+        return Ok(ToPublicStoryDto(story));
     }
 
     // GET: /api/stories/{id}/pdf
-    [AllowAnonymous]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme + ",AdminCookie")]
     [HttpGet("/api/stories/{id:int}/pdf")]
     public async Task<IActionResult> GetStoryPdf(int id, CancellationToken ct = default)
     {
@@ -118,57 +130,88 @@ public class StoriesController : Controller
             return NotFound(new { error = "PDF not found for this story" });
         }
 
-        try
+        bool isAdmin = User.IsInRole("SuperAdmin") || User.IsInRole("Admin");
+        if (!isAdmin && story.Price > 0)
         {
-            using var httpClient = new HttpClient();
-            var response = await httpClient.GetAsync(story.PdfUrl, ct);
-            if (!response.IsSuccessStatusCode)
+            string? subClaim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+            if (!int.TryParse(subClaim, out int accountId) || accountId <= 0)
             {
-                return StatusCode((int)response.StatusCode, new { error = "Failed to fetch PDF from storage" });
+                return Forbid();
             }
 
-            var pdfBytes = await response.Content.ReadAsByteArrayAsync(ct);
-            Response.Headers["Content-Disposition"] = $"inline; filename=\"story-{id}.pdf\"";
-            return File(pdfBytes, "application/pdf");
+            var account = await _context.Accounts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == accountId, ct);
+
+            if (account == null || account.OwnedStoryIds == null || !account.OwnedStoryIds.Contains(id))
+            {
+                return Forbid();
+            }
         }
-        catch (Exception ex)
+
+        if (_storyPdfService == null)
         {
-            _logger.LogError(ex, "Error streaming PDF for story {StoryId}", id);
-            return StatusCode(500, new { error = "Could not stream PDF file" });
+            _logger.LogError("IStoryPdfService is not registered; refusing PDF download for story {StoryId}", id);
+            return StatusCode(StatusCodes.Status500InternalServerError, new { error = "PDF service is unavailable" });
         }
+
+        StoryPdfFetchResult fetchResult = await _storyPdfService.FetchPdfAsync(story.PdfUrl, ct);
+        if (!fetchResult.Success || fetchResult.Content == null)
+        {
+            return StatusCode(fetchResult.StatusCode, new { error = fetchResult.ErrorMessage ?? "Could not stream PDF file" });
+        }
+
+        Response.Headers["Content-Disposition"] = $"inline; filename=\"story-{id}.pdf\"";
+        return File(fetchResult.Content, "application/pdf");
     }
 
     // POST: /api/stories
-    [AllowAnonymous]
+    [Authorize(AuthenticationSchemes = "AdminCookie", Roles = "SuperAdmin,Admin")]
     [HttpPost("/api/stories")]
-    public async Task<IActionResult> Add([FromForm] Story story, IFormFile? pdfFile, IFormFile? imageFile, CancellationToken ct = default)
+    public async Task<IActionResult> Add([FromForm] StoryInputDto input, IFormFile? pdfFile, IFormFile? imageFile, CancellationToken ct = default)
     {
-        if (story == null)
+        if (input == null || string.IsNullOrWhiteSpace(input.Title))
         {
             return BadRequest(new { error = "Invalid story data" });
         }
 
         bool hasStories = await _context.Stories.AnyAsync(ct);
         int nextId = hasStories ? (await _context.Stories.MaxAsync(s => s.Id, ct)) + 1 : 1;
-        story.Id = nextId;
 
-        if (string.IsNullOrWhiteSpace(story.Slug))
+        var story = new Story
         {
-            story.Slug = !string.IsNullOrWhiteSpace(story.Title)
-                ? story.Title.Replace(' ', '-').ToLowerInvariant()
-                : $"story-{nextId}";
-        }
-
-        story.Pages ??= [];
-        story.CreatedAt = DateTime.UtcNow;
-        story.Rating = null;
+            Id = nextId,
+            Title = input.Title.Trim(),
+            Slug = !string.IsNullOrWhiteSpace(input.Slug)
+                ? input.Slug.Trim()
+                : input.Title.Replace(' ', '-').ToLowerInvariant(),
+            Category = input.Category?.Trim() ?? string.Empty,
+            ValueLearned = input.ValueLearned?.Trim() ?? string.Empty,
+            TargetAge = input.TargetAge,
+            TargetAgeGroup = input.TargetAgeGroup,
+            Description = input.Description ?? string.Empty,
+            Price = input.Price,
+            CoverImage = input.CoverImage ?? string.Empty,
+            CoverImageUrl = input.CoverImageUrl ?? string.Empty,
+            PageCount = input.PageCount,
+            Pages = input.Pages ?? [],
+            Ratings = [],
+            IsDeleted = false,
+            IsUpdated = false,
+            UpdatedAt = null,
+            CreatedAt = DateTime.UtcNow,
+            Rating = null
+        };
 
         if (imageFile != null && imageFile.Length > 0)
         {
+            var imgCheck = _fileUploadValidator.ValidateImage(imageFile);
+            if (!imgCheck.IsValid) return BadRequest(new { error = imgCheck.ErrorMessage });
+
             using var stream = imageFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(imageFile.FileName, stream),
+                File = new FileDescription(imgCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/covers"
             };
 
@@ -178,13 +221,15 @@ public class StoriesController : Controller
 
         if (pdfFile != null && pdfFile.Length > 0)
         {
+            var pdfCheck = _fileUploadValidator.ValidatePdf(pdfFile);
+            if (!pdfCheck.IsValid) return BadRequest(new { error = pdfCheck.ErrorMessage });
+
             using var pdfStream = pdfFile.OpenReadStream();
-            var cleanFileName = Path.GetFileNameWithoutExtension(pdfFile.FileName).Replace(" ", "_");
             var rawParams = new RawUploadParams
             {
-                File = new FileDescription(pdfFile.FileName, pdfStream),
+                File = new FileDescription(pdfCheck.SafeFileName!, pdfStream),
                 Folder = "super_kayyem/pdfs",
-                PublicId = $"{cleanFileName}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.pdf"
+                PublicId = pdfCheck.SafeFileName!
             };
 
             var pdfResult = await _cloudinary.UploadAsync(rawParams);
@@ -201,11 +246,11 @@ public class StoriesController : Controller
     }
 
     // PUT: /api/stories/{id}
-    [AllowAnonymous]
+    [Authorize(AuthenticationSchemes = "AdminCookie", Roles = "SuperAdmin,Admin")]
     [HttpPut("/api/stories/{id:int}")]
-    public async Task<IActionResult> ApiEdit(int id, [FromForm] Story story, IFormFile? imageFile, IFormFile? pdfFile, CancellationToken ct = default)
+    public async Task<IActionResult> ApiEdit(int id, [FromForm] StoryInputDto story, IFormFile? imageFile, IFormFile? pdfFile, CancellationToken ct = default)
     {
-        if (story == null || id != story.Id)
+        if (story == null || id <= 0)
         {
             return BadRequest(new { error = "Invalid story data" });
         }
@@ -226,10 +271,13 @@ public class StoriesController : Controller
 
         if (imageFile != null && imageFile.Length > 0)
         {
+            var imgCheck = _fileUploadValidator.ValidateImage(imageFile);
+            if (!imgCheck.IsValid) return BadRequest(new { error = imgCheck.ErrorMessage });
+
             using var stream = imageFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(imageFile.FileName, stream),
+                File = new FileDescription(imgCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/covers"
             };
             var uploadResult = await _cloudinary.UploadAsync(uploadParams);
@@ -238,13 +286,15 @@ public class StoriesController : Controller
 
         if (pdfFile != null && pdfFile.Length > 0)
         {
+            var pdfCheck = _fileUploadValidator.ValidatePdf(pdfFile);
+            if (!pdfCheck.IsValid) return BadRequest(new { error = pdfCheck.ErrorMessage });
+
             using var pdfStream = pdfFile.OpenReadStream();
-            var cleanFileName = Path.GetFileNameWithoutExtension(pdfFile.FileName).Replace(" ", "_");
             var rawParams = new RawUploadParams
             {
-                File = new FileDescription(pdfFile.FileName, pdfStream),
+                File = new FileDescription(pdfCheck.SafeFileName!, pdfStream),
                 Folder = "super_kayyem/pdfs",
-                PublicId = $"{cleanFileName}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.pdf"
+                PublicId = pdfCheck.SafeFileName!
             };
             var pdfResult = await _cloudinary.UploadAsync(rawParams);
             if (pdfResult.SecureUrl != null)
@@ -266,7 +316,7 @@ public class StoriesController : Controller
     }
 
     // DELETE: /api/stories/{id}
-    [AllowAnonymous]
+    [Authorize(AuthenticationSchemes = "AdminCookie", Roles = "SuperAdmin,Admin")]
     [HttpDelete("/api/stories/{id:int}")]
     public async Task<IActionResult> ApiDelete(int id, CancellationToken ct = default)
     {
@@ -282,13 +332,20 @@ public class StoriesController : Controller
     }
 
     // POST: /api/stories/{id}/rate
-    [AllowAnonymous]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [HttpPost("/api/stories/{id:int}/rate")]
     public async Task<IActionResult> RateStory(int id, [FromBody] RateStoryDto? dto, CancellationToken ct = default)
     {
         if (dto == null)
         {
             return BadRequest(new { error = "بيانات التقييم غير صالحة" });
+        }
+
+        string? subValue = User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(subValue, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int authenticatedAccountId) || authenticatedAccountId <= 0)
+        {
+            return Forbid();
         }
 
         double score = dto.Score ?? dto.Rating ?? 0;
@@ -304,24 +361,10 @@ public class StoriesController : Controller
         }
 
         string accountName = dto.AccountName?.Trim() ?? "";
-        if (dto.AccountId > 0)
+        var account = await _context.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == authenticatedAccountId, ct);
+        if (account != null && string.IsNullOrWhiteSpace(accountName))
         {
-            var account = await _context.Accounts.FirstOrDefaultAsync(a => a.Id == dto.AccountId, ct);
-            if (account != null)
-            {
-                if (string.IsNullOrWhiteSpace(accountName))
-                {
-                    accountName = $"{account.FirstName} {account.LastName}".Trim();
-                }
-
-                account.OwnedStoryIds ??= [];
-                if (!account.OwnedStoryIds.Contains(id))
-                {
-                    account.OwnedStoryIds.Add(id);
-                    account.IsUpdated = true;
-                    account.UpdatedAt = DateTime.UtcNow;
-                }
-            }
+            accountName = $"{account.FirstName} {account.LastName}".Trim();
         }
 
         if (string.IsNullOrWhiteSpace(accountName))
@@ -330,9 +373,7 @@ public class StoriesController : Controller
         }
 
         story.Ratings ??= [];
-        var existingRating = dto.AccountId > 0
-            ? story.Ratings.FirstOrDefault(r => r.AccountId == dto.AccountId)
-            : null;
+        var existingRating = story.Ratings.FirstOrDefault(r => r.AccountId == authenticatedAccountId);
 
         if (existingRating != null)
         {
@@ -344,7 +385,7 @@ public class StoriesController : Controller
         {
             story.Ratings.Add(new StoryRating
             {
-                AccountId = dto.AccountId,
+                AccountId = authenticatedAccountId,
                 AccountName = accountName,
                 Score = score,
                 CreatedAt = DateTime.UtcNow
@@ -356,7 +397,7 @@ public class StoriesController : Controller
         story.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync(ct);
-        _logger.LogInformation("Story {StoryId} rated with score {Score} by account {AccountId}", id, score, dto.AccountId);
+        _logger.LogInformation("Story {StoryId} rated with score {Score} by account {AccountId}", id, score, authenticatedAccountId);
 
         return Ok(new
         {
@@ -470,7 +511,14 @@ public class StoriesController : Controller
     [Authorize(Roles = "SuperAdmin,Admin", AuthenticationSchemes = "AdminCookie")]
     [HttpPost("/Stories/Create")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(Story story, string? contentMode = null, IFormFile? imageFile = null, IFormFile? pdfFile = null, List<IFormFile>? pageImages = null, List<StoryPageItem>? pages = null, CancellationToken ct = default)
+    public async Task<IActionResult> Create(
+        [Bind("Title,Slug,Category,ValueLearned,TargetAge,TargetAgeGroup,Description,Price,CoverImage,CoverImageUrl,PageCount,Pages")] Story story,
+        string? contentMode = null,
+        IFormFile? imageFile = null,
+        IFormFile? pdfFile = null,
+        List<IFormFile>? pageImages = null,
+        List<StoryPageItem>? pages = null,
+        CancellationToken ct = default)
     {
         contentMode = contentMode?.Trim().ToLowerInvariant() ?? "";
 
@@ -565,13 +613,20 @@ public class StoriesController : Controller
         // Cover image upload
         if (imageFile != null && imageFile.Length > 0)
         {
+            var imgCheck = _fileUploadValidator.ValidateImage(imageFile);
+            if (!imgCheck.IsValid)
+            {
+                ModelState.AddModelError("imageFile", imgCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                return View(story);
+            }
+
             try
             {
                 using var stream = imageFile.OpenReadStream();
                 var safeCoverId = $"cover_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                 var uploadParams = new ImageUploadParams
                 {
-                    File = new FileDescription(imageFile.FileName, stream),
+                    File = new FileDescription(imgCheck.SafeFileName!, stream),
                     Folder = "super_kayyem/covers",
                     PublicId = safeCoverId
                 };
@@ -595,13 +650,20 @@ public class StoriesController : Controller
         // Mode handling
         if (contentMode == "pdf" && pdfFile != null && pdfFile.Length > 0)
         {
+            var pdfCheck = _fileUploadValidator.ValidatePdf(pdfFile);
+            if (!pdfCheck.IsValid)
+            {
+                ModelState.AddModelError("pdfFile", pdfCheck.ErrorMessage ?? "ملف PDF غير صالح.");
+                return View(story);
+            }
+
             try
             {
                 using var pdfStream = pdfFile.OpenReadStream();
                 var safePublicId = $"pdf_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                 var rawParams = new RawUploadParams
                 {
-                    File = new FileDescription(pdfFile.FileName, pdfStream),
+                    File = new FileDescription(pdfCheck.SafeFileName!, pdfStream),
                     Folder = "super_kayyem/pdfs",
                     PublicId = $"{safePublicId}.pdf"
                 };
@@ -641,13 +703,20 @@ public class StoriesController : Controller
 
                 if (file != null && file.Length > 0)
                 {
+                    var pageImgCheck = _fileUploadValidator.ValidateImage(file);
+                    if (!pageImgCheck.IsValid)
+                    {
+                        ModelState.AddModelError($"pageImage_{i}", pageImgCheck.ErrorMessage ?? "ملف صورة الصفحة غير صالح.");
+                        return View(story);
+                    }
+
                     try
                     {
                         using var stream = file.OpenReadStream();
                         var safeImgId = $"page_{i + 1}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                         var uploadParams = new ImageUploadParams
                         {
-                            File = new FileDescription(file.FileName, stream),
+                            File = new FileDescription(pageImgCheck.SafeFileName!, stream),
                             Folder = "super_kayyem/story_pages",
                             PublicId = safeImgId
                         };
@@ -690,7 +759,15 @@ public class StoriesController : Controller
     [Authorize(Roles = "SuperAdmin,Admin", AuthenticationSchemes = "AdminCookie")]
     [HttpPost("/Stories/Edit/{id:int}")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, Story story, string? contentMode = null, IFormFile? imageFile = null, IFormFile? pdfFile = null, List<IFormFile>? pageImages = null, List<StoryPageItem>? pages = null, CancellationToken ct = default)
+    public async Task<IActionResult> Edit(
+        int id,
+        [Bind("Id,Title,Slug,Category,ValueLearned,TargetAge,TargetAgeGroup,Description,Price,CoverImage,CoverImageUrl,PageCount,Pages")] Story story,
+        string? contentMode = null,
+        IFormFile? imageFile = null,
+        IFormFile? pdfFile = null,
+        List<IFormFile>? pageImages = null,
+        List<StoryPageItem>? pages = null,
+        CancellationToken ct = default)
     {
         if (id != story.Id)
         {
@@ -788,13 +865,20 @@ public class StoriesController : Controller
         // Cover image
         if (imageFile != null && imageFile.Length > 0)
         {
+            var imgCheck = _fileUploadValidator.ValidateImage(imageFile);
+            if (!imgCheck.IsValid)
+            {
+                ModelState.AddModelError("imageFile", imgCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                return View(existing);
+            }
+
             try
             {
                 using var stream = imageFile.OpenReadStream();
                 var safeCoverId = $"cover_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                 var uploadParams = new ImageUploadParams
                 {
-                    File = new FileDescription(imageFile.FileName, stream),
+                    File = new FileDescription(imgCheck.SafeFileName!, stream),
                     Folder = "super_kayyem/covers",
                     PublicId = safeCoverId
                 };
@@ -820,13 +904,20 @@ public class StoriesController : Controller
         {
             if (pdfFile != null && pdfFile.Length > 0)
             {
+                var pdfCheck = _fileUploadValidator.ValidatePdf(pdfFile);
+                if (!pdfCheck.IsValid)
+                {
+                    ModelState.AddModelError("pdfFile", pdfCheck.ErrorMessage ?? "ملف PDF غير صالح.");
+                    return View(existing);
+                }
+
                 try
                 {
                     using var pdfStream = pdfFile.OpenReadStream();
                     var safePublicId = $"pdf_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                     var rawParams = new RawUploadParams
                     {
-                        File = new FileDescription(pdfFile.FileName, pdfStream),
+                        File = new FileDescription(pdfCheck.SafeFileName!, pdfStream),
                         Folder = "super_kayyem/pdfs",
                         PublicId = $"{safePublicId}.pdf"
                     };
@@ -867,13 +958,20 @@ public class StoriesController : Controller
 
                 if (file != null && file.Length > 0)
                 {
+                    var pageImgCheck = _fileUploadValidator.ValidateImage(file);
+                    if (!pageImgCheck.IsValid)
+                    {
+                        ModelState.AddModelError($"pageImage_{i}", pageImgCheck.ErrorMessage ?? "ملف صورة الصفحة غير صالح.");
+                        return View(existing);
+                    }
+
                     try
                     {
                         using var stream = file.OpenReadStream();
                         var safeImgId = $"page_{i + 1}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..8]}";
                         var uploadParams = new ImageUploadParams
                         {
-                            File = new FileDescription(file.FileName, stream),
+                            File = new FileDescription(pageImgCheck.SafeFileName!, stream),
                             Folder = "super_kayyem/story_pages",
                             PublicId = safeImgId
                         };
@@ -941,6 +1039,66 @@ public class StoriesController : Controller
         TempData["SuccessMessage"] = $"تم حذف القصة «{story.Title}» بنجاح.";
         return RedirectToAction(nameof(Index));
     }
+
+    private static PublicStoryDto ToPublicStoryDto(Story story) => new()
+    {
+        Id = story.Id,
+        Title = story.Title,
+        Slug = story.Slug,
+        Category = story.Category,
+        ValueLearned = story.ValueLearned,
+        TargetAge = story.TargetAge,
+        TargetAgeGroup = story.TargetAgeGroup,
+        Description = story.Description,
+        Price = story.Price,
+        Rating = story.Rating,
+        CoverImage = story.CoverImage,
+        CoverImageUrl = story.CoverImageUrl,
+        HasPdf = !string.IsNullOrWhiteSpace(story.PdfUrl),
+        PdfUrl = story.Price == 0 ? story.PdfUrl : null,
+        PageCount = story.PageCount,
+        Pages = story.Pages ?? [],
+        Ratings = story.Ratings ?? [],
+        CreatedAt = story.CreatedAt
+    };
+}
+
+public class PublicStoryDto
+{
+    public int Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string ValueLearned { get; set; } = string.Empty;
+    public int? TargetAge { get; set; }
+    public int? TargetAgeGroup { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public double? Rating { get; set; }
+    public string CoverImage { get; set; } = string.Empty;
+    public string CoverImageUrl { get; set; } = string.Empty;
+    public bool HasPdf { get; set; }
+    public string? PdfUrl { get; set; }
+    public int PageCount { get; set; }
+    public List<StoryPageItem> Pages { get; set; } = [];
+    public List<StoryRating> Ratings { get; set; } = [];
+    public DateTime CreatedAt { get; set; }
+}
+
+public class StoryInputDto
+{
+    public string Title { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string ValueLearned { get; set; } = string.Empty;
+    public int? TargetAge { get; set; }
+    public int? TargetAgeGroup { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public string CoverImage { get; set; } = string.Empty;
+    public string CoverImageUrl { get; set; } = string.Empty;
+    public int PageCount { get; set; }
+    public List<StoryPageItem>? Pages { get; set; }
 }
 
 public class RateStoryDto

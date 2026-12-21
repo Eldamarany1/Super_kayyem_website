@@ -31,7 +31,7 @@ export function LoginPage() {
         throw new Error(data.error || 'فشل تسجيل الدخول');
       }
 
-      login(data);
+      login(data, data.token || data.Token);
       navigate('/');
     } catch (err) {
       setErrorMessage(err.message || 'حدث خطأ في الاتصال بالخادم');

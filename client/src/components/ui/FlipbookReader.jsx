@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import '../../styles/FlipbookReader.css';
 
 const PDFJS_CDN_WORKERS = [
@@ -15,16 +16,24 @@ async function ensurePdfJsLoaded() {
   }
 
   const scripts = [
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+    {
+      src: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+      integrity: 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e',
+    },
+    {
+      src: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+      integrity: 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e',
+    },
   ];
 
   for (let i = 0; i < scripts.length; i++) {
     try {
       await new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = scripts[i];
+        s.src = scripts[i].src;
+        s.integrity = scripts[i].integrity;
         s.crossOrigin = 'anonymous';
+        s.referrerPolicy = 'no-referrer';
         s.onload = resolve;
         s.onerror = reject;
         document.head.appendChild(s);
@@ -341,6 +350,7 @@ async function renderStoryPagesToCanvases(story) {
 const generateCanvasesFromStoryPages = renderStoryPagesToCanvases;
 
 export function FlipbookReader({ story }) {
+  const { token } = useAuth();
   const wrapperRef = useRef(null);
   const stageRef = useRef(null);
   const zoomLayerRef = useRef(null);
@@ -377,23 +387,31 @@ export function FlipbookReader({ story }) {
       setZoom(1);
       setPan({ x: 0, y: 0 });
 
-      const hasPdf = Boolean(story?.pdfUrl && String(story.pdfUrl).trim().length > 0);
+      const isPaidStory = Number(story?.price ?? 0) > 0;
+      const directPdfUrl = !isPaidStory ? (story?.pdfUrl || story?.PdfUrl || '') : '';
+      const hasPdf = Boolean(story?.hasPdf || story?.HasPdf || String(directPdfUrl).trim().length > 0);
 
       if (hasPdf) {
         try {
           setLoadingText('جاري فتح كتاب القصة المصور...');
           const pdfjsLib = await ensurePdfJsLoaded();
 
-          // Try streaming proxy first to avoid CORS/MIME issues, fallback to direct story.pdfUrl
-          const candidateUrls = [
-            story?.id ? `/api/stories/${story.id}/pdf` : null,
-            story.pdfUrl,
+          // For paid stories, use only the authorized /api/stories/{id}/pdf endpoint with Bearer token.
+          // Direct story.pdfUrl fallback is only permitted for free (price === 0) stories.
+          const candidateRequests = [
+            story?.id && (token || !isPaidStory)
+              ? {
+                  url: `/api/stories/${story.id}/pdf`,
+                  init: token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+                }
+              : null,
+            !isPaidStory && directPdfUrl ? { url: directPdfUrl, init: undefined } : null,
           ].filter(Boolean);
 
           let pdfDoc = null;
-          for (const url of candidateUrls) {
+          for (const req of candidateRequests) {
             try {
-              const res = await fetch(url);
+              const res = await fetch(req.url, req.init);
               if (!res.ok) continue;
               const buf = await res.arrayBuffer();
               pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
@@ -458,7 +476,7 @@ export function FlipbookReader({ story }) {
     return () => {
       cancelled = true;
     };
-  }, [story]);
+  }, [story, token]);
 
   // Responsive layout calculation (2-page spread on desktop, 1-page on mobile)
   const updateLayoutSize = useCallback(() => {

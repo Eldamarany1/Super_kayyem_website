@@ -8,6 +8,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ARTICLES as fallbackArticles } from '../data/articles';
 import { STORIES as fallbackStories } from '../data/stories';
 import { stripHtml, formatArabicDate } from '../utils/articleUtils';
+import { sanitizeHtml } from '../utils/sanitizeHtml';
 import '../styles/Articles.css';
 
 export function ArticleDetailsPage() {
@@ -184,14 +185,14 @@ export function ArticleDetailsPage() {
         {/* 1. Introduction Section */}
         {article.introduction && (
           <section className="article-intro-box" aria-label="مقدمة المقال">
-            <div dangerouslySetInnerHTML={{ __html: article.introduction }} />
+            <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.introduction) }} />
           </section>
         )}
 
         {/* 2. Main Body Section */}
         {article.bodyContent && (
           <section className="article-body-content" aria-label="موضوع المقال">
-            <div dangerouslySetInnerHTML={{ __html: article.bodyContent }} />
+            <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.bodyContent) }} />
           </section>
         )}
 
@@ -204,7 +205,7 @@ export function ArticleDetailsPage() {
             </div>
             <div
               className="article-conclusion-text"
-              dangerouslySetInnerHTML={{ __html: article.conclusion }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.conclusion) }}
             />
           </section>
         )}

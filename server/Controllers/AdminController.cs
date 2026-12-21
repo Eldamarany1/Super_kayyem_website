@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
 using SuperKayyem.ViewModels;
 using Account = SuperKayyem.Models.Account;
 
@@ -24,11 +25,17 @@ public class AdminController : Controller
 {
     private readonly SuperKayyemDbContext _context;
     private readonly ILogger<AdminController> _logger;
+    private readonly IBlindIndexService? _blindIndexService;
 
-    public AdminController(SuperKayyemDbContext context, ILogger<AdminController> logger, Cloudinary? cloudinary = null)
+    public AdminController(
+        SuperKayyemDbContext context,
+        ILogger<AdminController> logger,
+        Cloudinary? cloudinary = null,
+        IBlindIndexService? blindIndexService = null)
     {
         _context = context;
         _logger = logger;
+        _blindIndexService = blindIndexService;
     }
 
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -39,9 +46,9 @@ public class AdminController : Controller
             {
                 ViewBag.PendingRequestsCount = await _context.AdminUsers.CountAsync(u => u.Status == "Pending");
             }
-            catch
+            catch (Exception ex)
             {
-                // Fallback if db is not reachable
+                _logger.LogWarning(ex, "Failed to query pending admin requests count.");
             }
         }
         await next();
@@ -84,7 +91,7 @@ public class AdminController : Controller
         }
 
         // 4. Admin Users
-        await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct);
+        await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct, _blindIndexService);
         var adminUsers = await _context.AdminUsers.AsNoTracking().ToListAsync(ct);
 
         var totalStories = stories.Count;
@@ -369,5 +376,18 @@ public class AdminController : Controller
             LastUpdatedFormatted = DateTime.UtcNow.AddHours(2).ToString("HH:mm:ss"),
             CurrentMonthName = currentMonthName
         };
+    }
+
+    /// <summary>
+    /// Generic production error endpoint. Never exposes stack traces, connection strings, or internal exceptions.
+    /// </summary>
+    [AllowAnonymous]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public IActionResult Error()
+    {
+        return View(new ErrorViewModel
+        {
+            RequestId = System.Diagnostics.Activity.Current?.Id ?? HttpContext.TraceIdentifier
+        });
     }
 }

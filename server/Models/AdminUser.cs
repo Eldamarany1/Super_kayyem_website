@@ -17,8 +17,12 @@ namespace SuperKayyem.Models
         [Display(Name = "البريد الإلكتروني")]
         public string Email { get; set; } = string.Empty;
 
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string EmailHash { get; set; } = string.Empty;
+
         [Required(ErrorMessage = "كلمة المرور مطلوبة")]
         [Display(Name = "كلمة المرور")]
+        [System.Text.Json.Serialization.JsonIgnore]
         public string Password { get; set; } = string.Empty;
 
         /// <summary>

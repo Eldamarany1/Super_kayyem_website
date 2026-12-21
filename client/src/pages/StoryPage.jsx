@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { STORIES as fallbackStories } from '../data/stories';
+import { useAuth } from '../context/AuthContext';
 import StarRating from '../components/ui/StarRating';
 import FlipbookReader from '../components/ui/FlipbookReader';
 import '../styles/StoryPage.css';
@@ -8,9 +9,11 @@ import '../styles/StoryPage.css';
 export function StoryPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { token, ownsStory } = useAuth();
   const storyId = useMemo(() => parseInt(id, 10), [id]);
   const [story, setStory] = useState(null);
   const [loading, setLoading] = useState(!isNaN(storyId));
+  const [pdfDownloadError, setPdfDownloadError] = useState('');
 
   const loadStory = useCallback(async (sid) => {
     try {
@@ -71,8 +74,35 @@ export function StoryPage() {
   const category = story.category || story.valueLearned || '';
   const price = parseFloat(story.price ?? 0).toFixed(2);
   const cover = story.coverImage || story.coverImageUrl || story.CoverImage || story.CoverImageUrl || '';
-  const pdf = story.pdfUrl || story.PdfUrl || '';
+  const isPaidStory = Number(story.price ?? 0) > 0;
+  const pdf = !isPaidStory ? (story.pdfUrl || story.PdfUrl || '') : '';
+  const hasPdf = Boolean(story.hasPdf || story.HasPdf || pdf);
+  const canAccessPdf = hasPdf && (!isPaidStory || (Boolean(token) && ownsStory(story.id)));
   const age = story.targetAge || story.targetAgeGroup;
+
+  const handleOpenAuthorizedPdf = async () => {
+    setPdfDownloadError('');
+    if (!token) {
+      setPdfDownloadError('يرجى تسجيل الدخول لفتح ملف PDF');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/stories/${story.id}/pdf`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        setPdfDownloadError(res.status === 403 ? 'هذه القصة المدفوعة غير مملوكة لحسابك' : 'تعذر تحميل ملف PDF');
+        return;
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch {
+      setPdfDownloadError('تعذر تحميل ملف PDF');
+    }
+  };
 
   return (
     <section id="story" className="story-page-section">
@@ -116,7 +146,7 @@ export function StoryPage() {
                 ⭐ {story.rating != null ? `${Number(story.rating).toFixed(1)} / 5` : '—'}
               </span>
               <span className="tag tag-yellow">{price} EGP</span>
-              {pdf && (
+              {hasPdf && (
                 <span className="tag tag-blue" style={{ background: '#fee2e2', color: '#991b1b', borderColor: '#fca5a5' }}>
                   📄 نسخة PDF متوفرة
                 </span>
@@ -134,25 +164,46 @@ export function StoryPage() {
               }
             />
 
-            {pdf && (
+            {canAccessPdf && (
               <div style={{ marginTop: '16px' }}>
-                <a
-                  href={pdf}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    textDecoration: 'none',
-                    borderRadius: 'var(--border-radius-full)',
-                    padding: '10px 20px',
-                  }}
-                >
-                  <span>📄</span>
-                  <span>قراءة أو تحميل ملف PDF</span>
-                </a>
+                {isPaidStory || !pdf ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenAuthorizedPdf}
+                    className="btn btn-primary"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      borderRadius: 'var(--border-radius-full)',
+                      padding: '10px 20px',
+                    }}
+                  >
+                    <span>📄</span>
+                    <span>قراءة أو تحميل ملف PDF</span>
+                  </button>
+                ) : (
+                  <a
+                    href={pdf}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      textDecoration: 'none',
+                      borderRadius: 'var(--border-radius-full)',
+                      padding: '10px 20px',
+                    }}
+                  >
+                    <span>📄</span>
+                    <span>قراءة أو تحميل ملف PDF</span>
+                  </a>
+                )}
+                {pdfDownloadError && (
+                  <p style={{ color: '#b91c1c', marginTop: '8px', fontSize: '0.9rem' }}>{pdfDownloadError}</p>
+                )}
               </div>
             )}
           </div>

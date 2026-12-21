@@ -9,11 +9,14 @@ namespace SuperKayyem.Controllers;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore; // Required for ToListAsync, FirstOrDefaultAsync...
 using SuperKayyem.Data;              // Required for AccountSeedData
 using SuperKayyem.Models;            // Required for Account, Child, and SuperKayyemDbContext
+using SuperKayyem.Security;
+using SuperKayyem.Security.Files;
 using Account = SuperKayyem.Models.Account;
 
 /// <summary>
@@ -32,12 +35,25 @@ public class AccountController : Controller
     // _cloudinary: Cloudinary client for uploading profile pictures
     private readonly Cloudinary _cloudinary;
 
-    // Constructor: ASP.NET injects SuperKayyemDbContext, ILogger, and Cloudinary automatically via Dependency Injection
-    public AccountController(SuperKayyemDbContext mongoDbContext, ILogger<AccountController> logger, Cloudinary cloudinary)
+    private readonly IBlindIndexService? _blindIndexService;
+    private readonly IPasswordHasher<Account> _passwordHasher;
+    private readonly IFileUploadValidator _fileUploadValidator;
+
+    // Constructor: ASP.NET injects SuperKayyemDbContext, ILogger, Cloudinary, and optional services
+    public AccountController(
+        SuperKayyemDbContext mongoDbContext,
+        ILogger<AccountController> logger,
+        Cloudinary cloudinary,
+        IBlindIndexService? blindIndexService = null,
+        IPasswordHasher<Account>? passwordHasher = null,
+        IFileUploadValidator? fileUploadValidator = null)
     {
         _mongoDbContext = mongoDbContext;
         _logger = logger;
         _cloudinary = cloudinary;
+        _blindIndexService = blindIndexService;
+        _passwordHasher = passwordHasher ?? new PasswordHasher<Account>();
+        _fileUploadValidator = fileUploadValidator ?? new FileUploadValidator();
     }
 
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -48,9 +64,9 @@ public class AccountController : Controller
             {
                 ViewBag.PendingRequestsCount = await _mongoDbContext.AdminUsers.CountAsync(u => u.Status == "Pending");
             }
-            catch
+            catch (Exception ex)
             {
-                // Fallback if db is not reachable
+                _logger.LogWarning(ex, "Failed to query pending admin requests count.");
             }
         }
         await next();
@@ -129,10 +145,15 @@ public class AccountController : Controller
     // [ValidateAntiForgeryToken]: Protects the form against CSRF attacks
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(Account model, IFormFile? avatarFile, CancellationToken ct = default)
+    public async Task<IActionResult> Create(
+        [Bind("FirstName,LastName,Email,Password,DateOfBirth,Gender,ProfilePictureUrl,Children")] Account model,
+        IFormFile? avatarFile,
+        CancellationToken ct = default)
     {
-        // Remove Password validation from ModelState because it is a hidden/optional field on create
-        ModelState.Remove(nameof(model.Password));
+        if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Trim().Length < 6)
+        {
+            ModelState.AddModelError(nameof(model.Password), "كلمة المرور مطلوبة ويجب ألا تقل عن 6 أحرف.");
+        }
 
         // Validate model fields before saving
         if (!ModelState.IsValid)
@@ -140,16 +161,26 @@ public class AccountController : Controller
             return View(model); // Re-display the form with validation error messages
         }
 
+        model.Email = model.Email.Trim().ToLowerInvariant();
+        string? emailHash = _blindIndexService?.ComputeIndex(model.Email);
+        var emailExists = emailHash != null
+            ? await _mongoDbContext.Accounts.AnyAsync(a => a.EmailHash == emailHash, ct)
+            : await _mongoDbContext.Accounts.AnyAsync(a => a.Email.ToLower() == model.Email, ct);
+        if (emailExists)
+        {
+            ModelState.AddModelError(nameof(model.Email), "هذا البريد الإلكتروني مسجل بالفعل.");
+            return View(model);
+        }
+
+        model.EmailHash = emailHash ?? string.Empty;
+
         // Calculate the next ID automatically
         var anyAccounts = await _mongoDbContext.Accounts.AnyAsync(ct);
         int nextId = anyAccounts ? (await _mongoDbContext.Accounts.MaxAsync(a => a.Id, ct)) + 1 : 1;
         model.Id = nextId;
 
-        // Set a default password if not provided
-        if (string.IsNullOrWhiteSpace(model.Password))
-        {
-            model.Password = "password123";
-        }
+        // Hash the provided password
+        model.Password = _passwordHasher.HashPassword(model, model.Password.Trim());
 
         // Initialize the children and owned stories lists if null
         model.Children ??= [];
@@ -158,10 +189,17 @@ public class AccountController : Controller
         // Upload profile picture to Cloudinary if a file was provided
         if (avatarFile != null && avatarFile.Length > 0)
         {
+            var fileCheck = _fileUploadValidator.ValidateImage(avatarFile);
+            if (!fileCheck.IsValid)
+            {
+                ModelState.AddModelError("avatarFile", fileCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                return View(model);
+            }
+
             using var stream = avatarFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(avatarFile.FileName, stream),
+                File = new FileDescription(fileCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/avatars"
             };
 
@@ -176,7 +214,7 @@ public class AccountController : Controller
         await _mongoDbContext.Accounts.AddAsync(model, ct);
         await _mongoDbContext.SaveChangesAsync(ct);
 
-        _logger.LogInformation("Account '{FirstName} {LastName}' (ID: {Id}) created.", model.FirstName, model.LastName, model.Id);
+        _logger.LogInformation("Customer account ID {Id} created.", model.Id);
 
         return RedirectToAction(nameof(AccountList));
     }
@@ -223,7 +261,11 @@ public class AccountController : Controller
     // [ValidateAntiForgeryToken]: Protects the form against CSRF attacks
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Update(int? id, Account model, IFormFile? avatarFile, CancellationToken ct = default)
+    public async Task<IActionResult> Update(
+        int? id,
+        [Bind("Id,FirstName,LastName,Email,Password,DateOfBirth,Gender,ProfilePictureUrl,Children")] Account model,
+        IFormFile? avatarFile,
+        CancellationToken ct = default)
     {
         int targetId = (id.HasValue && id.Value > 0) ? id.Value : model.Id;
 
@@ -243,26 +285,48 @@ public class AccountController : Controller
             return NotFound();
         }
 
+        var normalizedEmail = model.Email.Trim().ToLowerInvariant();
+        string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
+        var emailTaken = emailHash != null
+            ? await _mongoDbContext.Accounts.AnyAsync(a => a.Id != targetId && a.EmailHash == emailHash, ct)
+            : await _mongoDbContext.Accounts.AnyAsync(a => a.Id != targetId && a.Email.ToLower() == normalizedEmail, ct);
+        if (emailTaken)
+        {
+            ModelState.AddModelError(nameof(model.Email), "هذا البريد الإلكتروني مسجل بالفعل.");
+            return View(model);
+        }
+
         // Apply changes to the existing account
         existingAccount.FirstName = model.FirstName;
         existingAccount.LastName = model.LastName;
-        existingAccount.Email = model.Email;
+        existingAccount.Email = normalizedEmail;
+        if (emailHash != null)
+        {
+            existingAccount.EmailHash = emailHash;
+        }
         existingAccount.DateOfBirth = model.DateOfBirth;
         existingAccount.Gender = model.Gender;
 
         // Update password if provided
         if (!string.IsNullOrWhiteSpace(model.Password))
         {
-            existingAccount.Password = model.Password.Trim();
+            existingAccount.Password = _passwordHasher.HashPassword(existingAccount, model.Password.Trim());
         }
 
         // Upload new profile picture to Cloudinary if provided
         if (avatarFile != null && avatarFile.Length > 0)
         {
+            var fileCheck = _fileUploadValidator.ValidateImage(avatarFile);
+            if (!fileCheck.IsValid)
+            {
+                ModelState.AddModelError("avatarFile", fileCheck.ErrorMessage ?? "ملف الصورة غير صالح.");
+                return View(model);
+            }
+
             using var stream = avatarFile.OpenReadStream();
             var uploadParams = new ImageUploadParams
             {
-                File = new FileDescription(avatarFile.FileName, stream),
+                File = new FileDescription(fileCheck.SafeFileName!, stream),
                 Folder = "super_kayyem/avatars"
             };
 

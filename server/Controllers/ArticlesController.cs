@@ -35,7 +35,7 @@ namespace SuperKayyem.Controllers
                 .AsNoTracking()
                 .ToListAsync(ct);
 
-            return Ok(articles);
+            return Ok(articles.Select(ToPublicArticle).ToList());
         }
 
         // GET: api/articles/{id}
@@ -56,7 +56,21 @@ namespace SuperKayyem.Controllers
                 return NotFound(new { error = "Article not found" });
             }
 
-            return Ok(article);
+            return Ok(ToPublicArticle(article));
         }
+
+        private static Article ToPublicArticle(Article article) => new()
+        {
+            Id = article.Id,
+            Title = article.Title,
+            Category = article.Category,
+            ImageUrl = article.ImageUrl,
+            Introduction = article.Introduction,
+            BodyContent = article.BodyContent,
+            Conclusion = article.Conclusion,
+            AuthorName = article.AuthorName,
+            AuthorEmail = string.Empty,
+            PublishedAt = article.PublishedAt
+        };
     }
 }

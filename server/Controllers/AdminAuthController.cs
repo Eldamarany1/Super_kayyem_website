@@ -2,11 +2,17 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SuperKayyem.Data;
 using SuperKayyem.Models;
+using SuperKayyem.Security;
+using SuperKayyem.Security.RateLimiting;
 using SuperKayyem.ViewModels;
 
 namespace SuperKayyem.Controllers
@@ -14,10 +20,23 @@ namespace SuperKayyem.Controllers
     public class AdminAuthController : Controller
     {
         private readonly SuperKayyemDbContext _context;
+        private readonly IBlindIndexService? _blindIndexService;
+        private readonly IPasswordHasher<AdminUser> _passwordHasher;
+        private readonly IConfiguration? _configuration;
+        private readonly ILogger<AdminAuthController> _logger;
 
-        public AdminAuthController(SuperKayyemDbContext context)
+        public AdminAuthController(
+            SuperKayyemDbContext context,
+            IBlindIndexService? blindIndexService = null,
+            IPasswordHasher<AdminUser>? passwordHasher = null,
+            IConfiguration? configuration = null,
+            ILogger<AdminAuthController>? logger = null)
         {
             _context = context;
+            _blindIndexService = blindIndexService;
+            _passwordHasher = passwordHasher ?? new PasswordHasher<AdminUser>();
+            _configuration = configuration;
+            _logger = logger ?? NullLogger<AdminAuthController>.Instance;
         }
 
         // GET: /AdminAuth/Login
@@ -34,9 +53,14 @@ namespace SuperKayyem.Controllers
 
                 try
                 {
-                    var user = await _context.AdminUsers.AsNoTracking()
-                        .FirstOrDefaultAsync(u => (userId > 0 && u.Id == userId) || 
-                                                  (!string.IsNullOrEmpty(email) && u.Email != null && u.Email.ToLower() == email.ToLower()), ct);
+                    string? emailHash = !string.IsNullOrWhiteSpace(email) ? _blindIndexService?.ComputeIndex(email) : null;
+                    var user = _blindIndexService != null
+                        ? await _context.AdminUsers.AsNoTracking()
+                            .FirstOrDefaultAsync(u => (userId > 0 && u.Id == userId) ||
+                                                      (emailHash != null && u.EmailHash == emailHash), ct)
+                        : await _context.AdminUsers.AsNoTracking()
+                            .FirstOrDefaultAsync(u => (userId > 0 && u.Id == userId) ||
+                                                      (!string.IsNullOrEmpty(email) && u.Email != null && u.Email.ToLower() == email.ToLower()), ct);
 
                     if (user != null && user.Status != "Approved")
                     {
@@ -48,13 +72,14 @@ namespace SuperKayyem.Controllers
                         return RedirectToAction("Index", "Admin");
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    _logger.LogWarning(ex, "Admin login cookie validation failed during GET /AdminAuth/Login.");
                     return RedirectToAction("Index", "Admin");
                 }
             }
 
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct, _blindIndexService, _configuration, _passwordHasher);
             ViewData["ReturnUrl"] = returnUrl;
             return View(new AdminLoginViewModel());
         }
@@ -63,6 +88,7 @@ namespace SuperKayyem.Controllers
         [AllowAnonymous]
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimitOptions.LoginPolicyName)]
         public async Task<IActionResult> Login(AdminLoginViewModel model, string? returnUrl = null, CancellationToken ct = default)
         {
             ViewData["ReturnUrl"] = returnUrl;
@@ -72,15 +98,30 @@ namespace SuperKayyem.Controllers
                 return View(model);
             }
 
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct, _blindIndexService, _configuration, _passwordHasher);
 
             var normalizedEmail = model.Email.Trim().ToLowerInvariant();
-            var adminUser = await _context.AdminUsers
-                .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
+            string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
+            var adminUser = emailHash != null
+                ? await _context.AdminUsers.AsNoTracking().FirstOrDefaultAsync(u => u.EmailHash == emailHash, ct)
+                : await _context.AdminUsers.AsNoTracking().FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
 
-            if (adminUser == null || adminUser.Password != model.Password)
+            bool passwordValid = false;
+            if (adminUser != null && !string.IsNullOrWhiteSpace(adminUser.Password))
             {
+                try
+                {
+                    passwordValid = _passwordHasher.VerifyHashedPassword(adminUser, adminUser.Password, model.Password) != PasswordVerificationResult.Failed;
+                }
+                catch (FormatException)
+                {
+                    passwordValid = false;
+                }
+            }
+
+            if (adminUser == null || !passwordValid)
+            {
+                _logger.LogWarning("SecurityEvent: AdminLoginFailed (no PII logged).");
                 ViewData["ErrorMessage"] = "البريد الإلكتروني أو كلمة المرور غير صحيحة، أو الحساب غير مسجل.";
                 return View(model);
             }
@@ -167,6 +208,7 @@ namespace SuperKayyem.Controllers
         [AllowAnonymous]
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimitOptions.RegisterPolicyName)]
         public async Task<IActionResult> JoinTeam(JoinTeamViewModel model, CancellationToken ct = default)
         {
             if (!ModelState.IsValid)
@@ -174,11 +216,13 @@ namespace SuperKayyem.Controllers
                 return View(model);
             }
 
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct, _blindIndexService, _configuration, _passwordHasher);
 
             var normalizedEmail = model.Email.Trim().ToLowerInvariant();
-            var existingUser = await _context.AdminUsers
-                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
+            string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
+            var existingUser = emailHash != null
+                ? await _context.AdminUsers.FirstOrDefaultAsync(u => u.EmailHash == emailHash, ct)
+                : await _context.AdminUsers.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
 
             if (existingUser != null)
             {
@@ -205,11 +249,12 @@ namespace SuperKayyem.Controllers
                 Id = nextId,
                 FullName = model.FullName.Trim(),
                 Email = model.Email.Trim().ToLowerInvariant(),
-                Password = model.Password,
+                EmailHash = emailHash ?? string.Empty,
                 Role = "Admin",
                 Status = "Pending",
                 RequestedAt = DateTime.UtcNow
             };
+            newRequest.Password = _passwordHasher.HashPassword(newRequest, model.Password);
 
             await _context.AdminUsers.AddAsync(newRequest, ct);
             await _context.SaveChangesAsync(ct);
@@ -253,9 +298,9 @@ namespace SuperKayyem.Controllers
                 {
                     ViewBag.PendingRequestsCount = await _context.AdminUsers.CountAsync(u => u.Status == "Pending");
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Fallback
+                    _logger.LogWarning(ex, "Failed to query pending admin requests count.");
                 }
             }
             await base.OnActionExecutionAsync(context, next);
@@ -270,7 +315,7 @@ namespace SuperKayyem.Controllers
         [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> TeamRequests(CancellationToken ct = default)
         {
-            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct);
+            await AdminUserSeedData.EnsureSuperAdminSeededAsync(_context, ct, _blindIndexService, _configuration, _passwordHasher);
 
             var allUsers = await _context.AdminUsers
                 .OrderByDescending(u => u.RequestedAt)
@@ -367,6 +412,7 @@ namespace SuperKayyem.Controllers
         [HttpPost]
         [Authorize(Roles = "SuperAdmin")]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimitOptions.PasswordChangePolicyName)]
         public async Task<IActionResult> UpdateAdminPassword(int id, string newPassword, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Trim().Length < 6)
@@ -382,7 +428,7 @@ namespace SuperKayyem.Controllers
                 return RedirectToAction(nameof(TeamRequests));
             }
 
-            user.Password = newPassword.Trim();
+            user.Password = _passwordHasher.HashPassword(user, newPassword.Trim());
             await _context.SaveChangesAsync(ct);
 
             TempData["SuccessMessage"] = $"تم تحديث كلمة المرور للحساب ({user.FullName}) بنجاح.";
@@ -412,8 +458,7 @@ namespace SuperKayyem.Controllers
                 FullName = user.FullName,
                 Email = user.Email,
                 Role = user.Role,
-                Status = user.Status,
-                Password = user.Password
+                Status = user.Status
             };
 
             return View(model);
@@ -450,7 +495,10 @@ namespace SuperKayyem.Controllers
             if (User.IsInRole("SuperAdmin") && !string.IsNullOrWhiteSpace(model.Email))
             {
                 var normalizedEmail = model.Email.Trim().ToLowerInvariant();
-                var emailTaken = await _context.AdminUsers.AnyAsync(u => u.Id != currentUserId && u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
+                string? emailHash = _blindIndexService?.ComputeIndex(normalizedEmail);
+                var emailTaken = emailHash != null
+                    ? await _context.AdminUsers.AnyAsync(u => u.Id != currentUserId && u.EmailHash == emailHash, ct)
+                    : await _context.AdminUsers.AnyAsync(u => u.Id != currentUserId && u.Email != null && u.Email.ToLower() == normalizedEmail, ct);
                 if (emailTaken)
                 {
                     ModelState.AddModelError(nameof(model.Email), "هذا البريد الإلكتروني مستخدم بالفعل من قبل مشرف آخر.");
@@ -459,6 +507,10 @@ namespace SuperKayyem.Controllers
                     return View(model);
                 }
                 user.Email = normalizedEmail;
+                if (emailHash != null)
+                {
+                    user.EmailHash = emailHash;
+                }
             }
 
             // Update password if provided
@@ -471,7 +523,7 @@ namespace SuperKayyem.Controllers
                     model.Status = user.Status;
                     return View(model);
                 }
-                user.Password = model.Password.Trim();
+                user.Password = _passwordHasher.HashPassword(user, model.Password.Trim());
             }
 
             await _context.SaveChangesAsync(ct);
@@ -491,7 +543,7 @@ namespace SuperKayyem.Controllers
             TempData["SuccessMessage"] = "تم تحديث بيانات الملف الشخصي بنجاح.";
             model.Role = user.Role;
             model.Status = user.Status;
-            model.Password = user.Password;
+            model.Password = null;
             return View(model);
         }
     }

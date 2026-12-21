@@ -35,7 +35,10 @@ server/out/
 # ── Secrets and Environment Settings ──────────────
 .env
 .env.*
+appsettings.json
+appsettings.Development.json
 appsettings.Production.json
+appsettings.*.json
 server/appsettings.json
 server/appsettings.Development.json
 server/appsettings.*.json
